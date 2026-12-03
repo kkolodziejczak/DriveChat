@@ -23,9 +23,3 @@ public sealed record MessageRow(Message Message, string? ReplyToName, bool IsMin
     // Read by screen readers as the row's name.
     public override string ToString() => $"{Message.SenderName}{(IsFromAgent ? ", agent" : "")}, {Time}: {Message.Text}";
 }
-
-public sealed record ChannelRow(string Name, int Unread)
-{
-    public bool HasUnread => Unread > 0;
-    public override string ToString() => HasUnread ? $"{Name}, {Unread} unread" : Name;
-}

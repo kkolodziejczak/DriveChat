@@ -2,41 +2,60 @@ using System.Globalization;
 
 namespace DriveChat.Core;
 
+public enum FolderContents { Missing, Empty, Chat, Other }
+
 public sealed record ScanResult(IReadOnlyList<SignedFile> Files, int Unreadable);
 
 /// <summary>The OneDrive side: channels are folders, and every event is its own signed file that is never changed.</summary>
 public sealed class SharedFolder(string root)
 {
-    private const int MaxFileBytes = 4 * 1024 * 1024;
+    public const string FirstChannel = "general";
+
+    private const int MaxFileBytes = 256 * 1024;
     private const FileAttributes AlwaysKeepOnThisDevice = (FileAttributes)0x00080000;
     private readonly string channelsRoot = Path.Combine(root, "channels");
     private readonly string trustRoot = Path.Combine(root, "trust");
     private string TeamPath => Path.Combine(trustRoot, "team.txt");
 
-    /// <summary>Creates the layout and asks OneDrive to keep new files on this PC.</summary>
-    public void Prepare()
+    public FolderContents Contents()
+    {
+        if (!Directory.Exists(root)) return FolderContents.Missing;
+        if (Directory.Exists(trustRoot) || Directory.Exists(channelsRoot)) return FolderContents.Chat;
+        // Windows and OneDrive put hidden files such as desktop.ini into folders.
+        return new DirectoryInfo(root).EnumerateFileSystemInfos().All(f => f.Attributes.HasFlag(FileAttributes.Hidden)) ? FolderContents.Empty : FolderContents.Other;
+    }
+
+    /// <summary>Sets up the file structure. Returns the new chat's team id.</summary>
+    public string StartChat(IdentityKey founder)
     {
         RequireAvailable();
-        foreach (var path in new[] { channelsRoot, trustRoot })
-        {
-            Directory.CreateDirectory(path);
-            File.SetAttributes(path, File.GetAttributes(path) | AlwaysKeepOnThisDevice);
-        }
+        Directory.CreateDirectory(trustRoot);
+        Directory.CreateDirectory(Path.Combine(channelsRoot, FirstChannel));
+        var team = TeamId.New(founder);
+        using (var writer = new StreamWriter(new FileStream(TeamPath, FileMode.CreateNew))) writer.Write(team);
+        return team;
     }
 
-    public void StartTeam(byte[] ownerKey)
+    /// <summary>Null while the file is not downloaded completely.</summary>
+    public string? FindTeam()
     {
-        Prepare();
-        if (File.Exists(TeamPath)) throw new ChatException("This folder already has a team. Ask someone in it for an invite.");
-        File.WriteAllText(TeamPath, IdentityKey.IdOf(ownerKey));
-    }
-
-    /// <summary>Which team the folder says it belongs to. Compare it with an invite before trusting it.</summary>
-    public string? TeamId()
-    {
-        try { return File.Exists(TeamPath) ? File.ReadAllText(TeamPath).Trim() : null; }
-        catch (IOException) { return null; } // not downloaded and offline
+        try { return File.Exists(TeamPath) && File.ReadAllText(TeamPath).Trim() is var id && TeamId.IsValid(id) ? id : null; }
+        catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Asks OneDrive to keep this chat's files on this PC, so they can be read offline.</summary>
+    public void KeepOnThisDevice()
+    {
+        foreach (var path in new[] { channelsRoot, trustRoot })
+            if (Directory.Exists(path)) File.SetAttributes(path, File.GetAttributes(path) | AlwaysKeepOnThisDevice);
+    }
+
+    public void RequireTeam(string team)
+    {
+        RequireAvailable();
+        if (FindTeam() is { } found && found != team)
+            throw new ChatException($"{root} now holds a different chat than the one you added. If that is right, remove it in Settings and add it again.");
     }
 
     public IReadOnlyList<string> Channels()
@@ -55,9 +74,10 @@ public sealed class SharedFolder(string root)
     public void RequireChannel(string channel)
     {
         RequireAvailable();
-        if (!Names.IsValid(channel) || !Directory.Exists(Path.Combine(channelsRoot, channel)))
-            throw new ChatException($"Channel '{channel}' does not exist. Channels: {string.Join(", ", Channels())}");
+        if (!HasChannel(channel)) throw new ChatException($"Channel '{channel}' does not exist. Channels: {string.Join(", ", Channels())}");
     }
+
+    public bool HasChannel(string channel) => Names.IsValid(channel) && Directory.Exists(Path.Combine(channelsRoot, channel));
 
     public void WriteEvent(SignedFile file, ChatEvent content)
     {
@@ -83,18 +103,20 @@ public sealed class SharedFolder(string root)
     /// <summary>Reads files not known yet. Conflict copies are skipped, because their names are not plain ids.</summary>
     public ScanResult ReadUnknown(IReadOnlySet<Guid> known, string team)
     {
-        RequireAvailable();
+        RequireTeam(team);
         var trust = Unknown(trustRoot);
-        var channels = Channels().SelectMany(c => Unknown(Path.Combine(channelsRoot, c))).DistinctBy(f => f.Id).ToList();
+        var events = Channels().SelectMany(c => Unknown(Path.Combine(channelsRoot, c))).DistinctBy(f => f.Id).ToList();
 
         // Opening a file is slow under OneDrive and virus scanners, so a first read of long history needs parallel reads.
-        var trustFiles = Parallel(trust).Select(f => TryRead(f.Path, f.Id)).OfType<SignedFile>().ToList();
-        var events = Parallel(channels)
-            .Select(f => TryRead(f.Path, f.Id)).OfType<SignedFile>()
-            .Where(f => ChatEvent.Parse(f.Payload)?.Team == team).ToList();
-        return new ScanResult([.. trustFiles, .. events], trust.Count - trustFiles.Count + channels.Count - events.Count);
+        var files = trust.Select(f => (f.Id, f.Path, IsTrust: true)).Concat(events.Select(f => (f.Id, f.Path, IsTrust: false)))
+            .AsParallel().WithDegreeOfParallelism(Math.Min(16, 2 * Environment.ProcessorCount))
+            .Select(f => (File: TryRead(f.Path, f.Id), f.IsTrust))
+            .Select(f => (f.File, At: f.File is null ? null : f.IsTrust ? TimeOfStatement(f.File) : TimeOfEvent(f.File)))
+            .Where(f => f.At is not null).Select(f => (File: f.File!, f.At)).ToList();
+        return new ScanResult([.. files.OrderBy(f => f.At).ThenBy(f => f.File.Id).Select(f => f.File)], trust.Count + events.Count - files.Count);
 
-        static ParallelQuery<T> Parallel<T>(List<T> files) => files.AsParallel().WithDegreeOfParallelism(Math.Min(16, 2 * Environment.ProcessorCount));
+        DateTimeOffset? TimeOfStatement(SignedFile file) => Statement.Parse(file.Payload) is { } s && s.Team == team ? s.At : null;
+        DateTimeOffset? TimeOfEvent(SignedFile file) => ChatEvent.Parse(file.Payload) is { } e && e.Team == team ? e.SentAt : null;
 
         List<(Guid Id, string Path)> Unknown(string directory)
         {
@@ -119,6 +141,6 @@ public sealed class SharedFolder(string root)
 
     private void RequireAvailable()
     {
-        if (!Directory.Exists(root)) throw new ChatException($"Shared folder not found: {root}. Check that OneDrive is running.");
+        if (!Directory.Exists(root)) throw new ChatException($"Chat folder not found: {root}. Check that OneDrive is running. If the folder moved, add the chat again from its new place.");
     }
 }

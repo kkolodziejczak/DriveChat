@@ -5,12 +5,24 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using DriveChat.Core;
+using Microsoft.Win32;
 
 namespace DriveChat.App;
 
 public partial class MainWindow : Window
 {
-    private sealed record Snapshot(IReadOnlyList<string> Channels, IReadOnlyList<Message> Messages, IReadOnlyList<Message> New, int Unreadable);
+    /// <summary>What the window knows about one chat. A problem keeps what was read before.</summary>
+    private sealed record ChatView(
+        ChatPlace Place, string Title, string? Problem, string? MyHandle, bool IsHandleTaken, IReadOnlyList<string> Channels,
+        IReadOnlyList<Message> Messages, IReadOnlyList<Message> New, IReadOnlyList<Person> Waiting, int Unreadable)
+    {
+        public bool IsReady => MyHandle is not null;
+    }
+
+    /// <summary>An open channel, or a chat that has none to show.</summary>
+    private sealed record Place(ChatPlace Chat, string? Channel);
+
+    private sealed record Joining(ChatPlace Chat, Person Person);
 
     private abstract record Mode
     {
@@ -21,11 +33,13 @@ public partial class MainWindow : Window
 
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly SemaphoreSlim chatGate = new(1); // one chat operation at a time, and none while the folder changes
+    private readonly Dictionary<Place, string> drafts = [];
     private Settings settings;
-    private Chat? chat;
-    private Snapshot shown = new([], [], [], 0);
+    private ChatList? chats;
+    private IReadOnlyList<ChatView> shown = [];
     private Mode mode = new Mode.Writing();
-    private string? channel;
+    private Place? open;
+    private Joining? joining;
 
     public MainWindow(Settings settings)
     {
@@ -34,34 +48,46 @@ public partial class MainWindow : Window
         timer.Tick += async (_, _) => await Refresh();
         Loaded += async (_, _) => { await Refresh(); timer.Start(); Composer.Focus(); };
         Activated += async (_, _) => await Refresh();
-        Closed += (_, _) => { timer.Stop(); chat?.Dispose(); };
-        ShowChannel();
+        Closed += (_, _) => { timer.Stop(); chats?.Dispose(); };
+        ShowOpen();
     }
+
+    private ChatView? OpenChat => shown.FirstOrDefault(v => v.Place == open?.Chat);
 
     private async Task Refresh()
     {
         if (chatGate.CurrentCount == 0) return; // busy: the next tick refreshes
-        var openChannel = IsActive ? channel : null;
-        var snapshot = await Try(c =>
+        var (seen, before) = (IsActive ? open : null, shown);
+        var views = await Try<IReadOnlyList<ChatView>>(all => all.All
+            .Select(c => View(c, seen?.Chat == c.Place ? seen.Channel : null, before.FirstOrDefault(v => v.Place == c.Place))).ToList(), ShowBanner);
+        if (views is not null) Show(views);
+    }
+
+    private static ChatView View(Chat chat, string? seenChannel, ChatView? before)
+    {
+        try
         {
-            var all = c.Read();
-            if (openChannel is not null) c.MarkRead(Via.Human, c.ReadNew(Via.Human).Where(m => m.Channel == openChannel).Select(m => m.Id).ToList());
-            return new Snapshot(c.Channels(), all, c.ReadNew(Via.Human), c.Unreadable);
-        }, ShowBanner);
-        if (snapshot is null) return;
-        Banner.Visibility = Visibility.Collapsed;
-        Show(snapshot);
+            chat.AskToJoin();
+            if (chat.Me() is not { } me) return new ChatView(chat.Place, chat.Title, null, null, chat.IsMyHandleTaken(), [], [], [], [], chat.Unreadable);
+            if (seenChannel is not null && chat.HasChannel(seenChannel))
+                chat.MarkRead(Via.Human, chat.ReadNew(Via.Human, seenChannel).Select(m => m.Id).ToList());
+            return new ChatView(chat.Place, chat.Title, null, me.Handle, false, chat.Channels(), chat.Read(), chat.ReadNew(Via.Human), chat.Waiting(), chat.Unreadable);
+        }
+        catch (Exception e) when (ChatException.IsShown(e))
+        {
+            return (before ?? new ChatView(chat.Place, chat.Title, null, null, false, [], [], [], [], 0)) with { Problem = e.Message };
+        }
     }
 
     /// <summary>Runs off the window's thread. A known problem is reported and gives null.</summary>
-    private async Task<T?> Try<T>(Func<Chat, T> action, Action<string> report) where T : class
+    private async Task<T?> Try<T>(Func<ChatList, T> action, Action<string> report) where T : class
     {
         await chatGate.WaitAsync();
         try
         {
-            return await Task.Run(() => action(chat ??= new Chat(settings, IdentityKey.OfThisPc(Settings.KeyName))));
+            return await Task.Run(() => action(chats ??= new ChatList(settings)));
         }
-        catch (Exception e) when (e is ChatException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (ChatException.IsShown(e))
         {
             report(e.Message);
             return null;
@@ -72,56 +98,129 @@ public partial class MainWindow : Window
     private void ShowBanner(string problem)
     {
         BannerText.Text = problem;
-        Banner.Visibility = Visibility.Visible;
-        StatusDot.Fill = (Brush)FindResource("Danger");
-        StatusText.Text = "Folder unavailable";
+        Banner.Visibility = problem.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void Show(Snapshot snapshot)
+    private void Show(IReadOnlyList<ChatView> views)
     {
-        var messagesChanged = !snapshot.Messages.SequenceEqual(shown.Messages);
-        shown = snapshot;
-        StatusDot.Fill = (Brush)FindResource("Connected");
-        StatusText.Text = snapshot.Unreadable == 0 ? "Folder connected" : $"Folder connected, {snapshot.Unreadable} not readable yet";
-
-        var rows = snapshot.Channels.Select(c => new ChannelRow(c, snapshot.New.Count(m => m.Channel == c))).ToList();
-        if (channel is null || !snapshot.Channels.Contains(channel)) SelectChannel(snapshot.Channels.FirstOrDefault());
-        if (ChannelList.ItemsSource is not List<ChannelRow> old || !old.SequenceEqual(rows))
+        var (before, wasOpen) = (OpenChat, open);
+        shown = views;
+        ShowSidebar();
+        var chat = OpenChat ?? views.FirstOrDefault();
+        var next = chat is null ? null : new Place(chat.Place, chat.Channels.Contains(open?.Channel) ? open!.Channel : chat.Channels.FirstOrDefault());
+        if (next != open) Open(next);
+        else
         {
-            var hadFocus = ChannelList.IsKeyboardFocusWithin;
-            ChannelList.ItemsSource = rows;
-            ChannelList.SelectedItem = rows.FirstOrDefault(r => r.Name == channel);
-            if (hadFocus) (ChannelList.ItemContainerGenerator.ContainerFromItem(ChannelList.SelectedItem) as ListBoxItem)?.Focus();
-        }
-        if (messagesChanged || MessageList.ItemsSource is null) ShowMessages(keepPosition: true);
-    }
-
-    private void Channel_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        // Replacing the rows clears the selection for a moment; only a real other channel counts.
-        if (ChannelList.SelectedItem is ChannelRow row && row.Name != channel)
-        {
-            SelectChannel(row.Name);
-            _ = Refresh();
+            ShowOpen();
+            if (before is null || chat is null || !before.Messages.SequenceEqual(chat.Messages)) ShowMessages(keepPosition: true);
         }
     }
 
-    private void SelectChannel(string? name)
+    private void ShowSidebar()
     {
-        channel = name;
+        var rows = shown.SelectMany(v => new SidebarRow[] { new ChatRow(v.Place, v.Title, v.IsReady) }
+            .Concat(v.Channels.Select(c => new ChannelRow(v.Place, c, v.New.Count(m => m.Channel == c))))
+            .Concat(v.IsReady ? [new NewChannelRow(v.Place, v.Title)] : [])).ToList();
+        if (Sidebar.ItemsSource is List<SidebarRow> old && old.SequenceEqual(rows)) return;
+        var hadFocus = Sidebar.IsKeyboardFocusWithin;
+        Sidebar.ItemsSource = rows;
+        SelectOpenRow();
+        Sidebar.UpdateLayout();
+        if (hadFocus && Sidebar.SelectedItem is not null) (Sidebar.ItemContainerGenerator.ContainerFromItem(Sidebar.SelectedItem) as ListBoxItem)?.Focus();
+    }
+
+    private void SelectOpenRow() =>
+        Sidebar.SelectedItem = open is null ? null : (Sidebar.ItemsSource as List<SidebarRow>)?.FirstOrDefault(r => PlaceOf(r) == open);
+
+    private static Place? PlaceOf(object? row) => row switch
+    {
+        ChannelRow c => new Place(c.Place, c.Name),
+        ChatRow { CanOpen: true } c => new Place(c.Place, null),
+        _ => null,
+    };
+
+    private void Sidebar_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        // Replacing the rows clears the selection for a moment; only a real other place counts.
+        if (PlaceOf(Sidebar.SelectedItem) is not { } chosen || chosen == open) return;
+        Open(chosen);
+        _ = Refresh();
+    }
+
+    private void Open(Place? place)
+    {
         SetMode(new Mode.Writing());
+        if (open is not null) drafts[open] = Composer.Text;
+        open = place;
+        Composer.Text = place is null ? "" : drafts.GetValueOrDefault(place, "");
         Search.Clear();
-        ShowChannel();
+        SelectOpenRow();
+        ShowOpen();
         ShowMessages(keepPosition: false);
     }
 
-    private void ShowChannel()
+    private void ShowOpen()
     {
+        var waiting = OpenChat is { IsReady: false, Problem: null };
+        WaitingView.Visibility = waiting ? Visibility.Visible : Visibility.Collapsed;
+        ChatContent.Visibility = OpenChat is { IsReady: true } ? Visibility.Visible : Visibility.Collapsed;
+        if (waiting) WaitingText.Text = OpenChat!.IsHandleTaken
+            ? $"Your handle @{settings.Handle} is already used in {OpenChat.Title}. Choose another one in Settings, or approve this PC on your other one."
+            : $"Someone in {OpenChat.Title} needs to approve you.";
+
+        var channel = open?.Channel;
         Heading.Text = channel is null ? "" : $"# {channel}";
         ComposerHint.Text = channel is null ? "Create a channel first" : $"Message #{channel}";
         System.Windows.Automation.AutomationProperties.SetName(Composer, ComposerHint.Text);
         Composer.IsEnabled = Search.IsEnabled = channel is not null;
         ShowSendState();
+        ShowBanner(OpenChat?.Problem ?? "");
+        ShowStatus();
+        ShowJoining();
+    }
+
+    private void ShowStatus()
+    {
+        var (color, text) = OpenChat switch
+        {
+            null => ("Muted", "No chat yet"),
+            { Problem: not null } => ("Danger", "Folder unavailable"),
+            { Unreadable: > 0 } v => ("Connected", $"Folder connected, {v.Unreadable} not readable yet"),
+            _ => ("Connected", "Folder connected"),
+        };
+        StatusDot.Fill = (Brush)FindResource(color);
+        StatusText.Text = text;
+    }
+
+    /// <summary>One request at a time, those of the open chat first.</summary>
+    private void ShowJoining()
+    {
+        var next = shown.OrderByDescending(v => v.Place == open?.Chat).SelectMany(v => v.Waiting.Select(p => new Joining(v.Place, p))).FirstOrDefault();
+        if (next != joining) ShowJoinProblem("");
+        joining = next;
+        JoinBar.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
+        if (next is null) return;
+        var chat = next.Chat == open?.Chat ? "" : $" {shown.First(v => v.Place == next.Chat).Title}";
+        JoinText.Text = $"{next.Person.Name} (@{next.Person.Handle}) wants to join{chat}.";
+    }
+
+    private void ShowJoinProblem(string problem)
+    {
+        JoinProblem.Text = problem;
+        JoinProblem.Visibility = problem.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void Approve_Click(object sender, RoutedEventArgs e) => await AnswerJoining((chat, request) => chat.Approve(request));
+
+    private async void Ignore_Click(object sender, RoutedEventArgs e) => await AnswerJoining((chat, request) => chat.Ignore(request));
+
+    private async Task AnswerJoining(Action<Chat, Guid> answer)
+    {
+        if (joining is not { } asked) return; // exactly the request that was on screen
+        JoinBar.IsEnabled = false;
+        await Try(all => { answer(all.At(asked.Chat), asked.Person.RequestId); return asked; }, ShowJoinProblem);
+        JoinBar.IsEnabled = true;
+        await Refresh();
     }
 
     private void ShowMessages(bool keepPosition)
@@ -132,13 +231,15 @@ public partial class MainWindow : Window
         var selected = (MessageList.SelectedItem as MessageRow)?.Message.Id;
         var hadFocus = MessageList.IsKeyboardFocusWithin;
 
-        var names = shown.Messages.ToDictionary(m => m.Id, m => m.SenderName);
-        var rows = shown.Messages
-            .Where(m => m.Channel == channel && m.Text.Contains(Search.Text, StringComparison.CurrentCultureIgnoreCase))
-            .Select(m => new MessageRow(m, m.ReplyTo is { } id ? names.GetValueOrDefault(id) : null, m.Sender == settings.Handle, m.Mentions(settings.Handle)))
+        var messages = OpenChat?.Messages ?? [];
+        var me = OpenChat?.MyHandle ?? "";
+        var names = messages.ToDictionary(m => m.Id, m => m.SenderName);
+        var rows = messages
+            .Where(m => m.Channel == open?.Channel && m.Text.Contains(Search.Text, StringComparison.CurrentCultureIgnoreCase))
+            .Select(m => new MessageRow(m, m.ReplyTo is { } id ? names.GetValueOrDefault(id) : null, m.Sender == me, m.Mentions(me)))
             .ToList();
         MessageList.ItemsSource = rows;
-        Empty.Text = rows.Count > 0 ? "" : Search.Text.Length > 0 ? "No messages found" : channel is null ? "No channels yet" : "No messages yet";
+        Empty.Text = rows.Count > 0 ? "" : Search.Text.Length > 0 ? "No messages found" : open?.Channel is null ? "No channels yet" : "No messages yet";
 
         MessageList.SelectedItem = rows.FirstOrDefault(r => r.Message.Id == selected);
         MessageList.UpdateLayout();
@@ -173,7 +274,7 @@ public partial class MainWindow : Window
     private void ShowSendState()
     {
         ComposerHint.Visibility = Composer.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SendButton.IsEnabled = channel is not null && !string.IsNullOrWhiteSpace(Composer.Text);
+        SendButton.IsEnabled = open?.Channel is not null && !string.IsNullOrWhiteSpace(Composer.Text);
     }
 
     private async void Composer_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -188,19 +289,24 @@ public partial class MainWindow : Window
 
     private async Task Send()
     {
-        if (!SendButton.IsEnabled || channel is not { } target) return;
+        if (!SendButton.IsEnabled || open is not { Channel: { } target } place) return;
         var (text, sending) = (Composer.Text, mode);
         SendButton.IsEnabled = false;
         Composer.IsReadOnly = true;
         ShowSendProblem("");
-        var sent = await Try(c => sending switch
+        var sent = await Try(all =>
         {
-            Mode.Replying r => c.Reply(Via.Human, r.To.Id, text),
-            Mode.Editing m => c.Edit(Via.Human, m.Original.Id, text),
-            _ => c.Send(Via.Human, target, text),
+            var chat = all.At(place.Chat);
+            return sending switch
+            {
+                Mode.Replying r => chat.Reply(Via.Human, r.To.Id, text),
+                Mode.Editing m => chat.Edit(Via.Human, m.Original.Id, text),
+                _ => chat.Send(Via.Human, target, text),
+            };
         }, ShowSendProblem);
         Composer.IsReadOnly = false;
-        if (sent is not null && Composer.Text == text)
+        if (sent is not null && open != place) drafts.Remove(place);
+        else if (sent is not null)
         {
             Composer.Clear();
             SetMode(new Mode.Writing());
@@ -242,9 +348,10 @@ public partial class MainWindow : Window
 
     private async void Delete_Click(object sender, RoutedEventArgs e)
     {
+        if (open is not { } place) return;
         var message = RowOf(sender).Message;
         if (!DeleteDialog.Confirm(this)) return;
-        await Try(c => { c.Delete(Via.Human, message.Id); return message; }, ShowSendProblem);
+        await Try(all => { all.At(place.Chat).Delete(Via.Human, message.Id); return message; }, ShowSendProblem);
         await Refresh();
     }
 
@@ -252,22 +359,52 @@ public partial class MainWindow : Window
 
     private async void NewChannel_Click(object sender, RoutedEventArgs e)
     {
+        var place = ((NewChannelRow)((FrameworkElement)sender).DataContext).Place;
         if (NewChannelDialog.Ask(this) is not { } name) return;
-        if (await Try(c => { c.CreateChannel(name); return name; }, ShowBanner) is null) return;
-        SelectChannel(name);
+        if (await Try(all => { all.At(place).CreateChannel(name); return name; }, ShowBanner) is null) return;
+        Open(new Place(place, name));
         await Refresh();
     }
 
-    private async void Settings_Click(object sender, RoutedEventArgs e)
+    private async void AddChat_Click(object sender, RoutedEventArgs e)
     {
-        if (SetupDialog.Ask(this, settings) is not { } changed) return;
+        var picker = new OpenFolderDialog { Title = "Choose a chat folder, or an empty folder for a new chat" };
+        if (picker.ShowDialog(this) != true) return;
+        await ShowingProblems("Add chat", async () =>
+        {
+            var (changed, added) = await Task.Run(() =>
+            {
+                using var key = IdentityKey.OfThisPc(Settings.KeyName);
+                return LatestSettings().WithChat(picker.FolderName, key, startNew: true);
+            });
+            changed.Save();
+            await Use(changed, new Place(added, null));
+        });
+    }
+
+    private async void Settings_Click(object sender, RoutedEventArgs e) => await ShowingProblems("Settings", async () =>
+    {
+        if (SettingsDialog.Ask(this, LatestSettings()) is { } changed) await Use(changed, open);
+    });
+
+    /// <summary>From disk, because the command line may have added chats.</summary>
+    private Settings LatestSettings() => Settings.Load() ?? settings;
+
+    private async Task ShowingProblems(string title, Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception e) when (ChatException.IsShown(e)) { MessageBox.Show(this, e.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    private async Task Use(Settings changed, Place? next)
+    {
         await chatGate.WaitAsync();
-        chat?.Dispose();
-        chat = null;
+        chats?.Dispose();
+        chats = null;
         settings = changed;
         chatGate.Release();
-        shown = new Snapshot([], [], [], 0);
-        SelectChannel(null);
+        shown = [];
+        Open(next);
         await Refresh();
     }
 }

@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Microsoft.Data.Sqlite;
 
 namespace DriveChat.Core;
 
@@ -25,4 +27,9 @@ public static partial class Names
 }
 
 /// <summary>A problem the person or agent can act on; its message is shown as is.</summary>
-public sealed class ChatException(string message) : Exception(message);
+public sealed class ChatException(string message) : Exception(message)
+{
+    /// <summary>Problems that are shown as a message; anything else is a bug and may crash.</summary>
+    public static bool IsShown(Exception e) =>
+        e is ChatException or IOException or UnauthorizedAccessException or SqliteException or CryptographicException;
+}

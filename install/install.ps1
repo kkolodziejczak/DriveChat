@@ -1,0 +1,47 @@
+# Installs DriveChat for the current Windows user. Safe to run again, also as an update.
+param([switch]$Uninstall)
+$ErrorActionPreference = 'Stop'
+$target = Join-Path $env:LOCALAPPDATA 'Programs\DriveChat'
+$cli = Join-Path $target 'Cli'
+$links = 'Desktop', 'Programs' | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) 'DriveChat.lnk' }
+$skills = '.claude', '.codex' | ForEach-Object { Join-Path $HOME $_ } | Where-Object { Test-Path $_ } | ForEach-Object { Join-Path $_ 'skills\drivechat' }
+
+$running = Get-Process -Name DriveChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$target\*" }
+if ($running) { throw 'DriveChat or an agent using it is running. Close it and try again.' }
+
+function Set-UserPath([bool]$Present) {
+    # Read without expanding, so entries such as %USERPROFILE% stay as they are.
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    $old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    $entries = @($old -split ';' | Where-Object { $_ -and $_ -ne $cli })
+    if ($Present) { $entries += $cli }
+    if (($entries -join ';') -ne $old) {
+        $kind = if ($key.GetValueNames() -contains 'Path') { $key.GetValueKind('Path') } else { 'ExpandString' }
+        $key.SetValue('Path', ($entries -join ';'), $kind)
+        # Tells running programs that the environment changed.
+        [Environment]::SetEnvironmentVariable('DRIVECHAT_INSTALL', $null, 'User')
+    }
+    $key.Dispose()
+}
+
+if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+if ($Uninstall) {
+    $links + $skills | Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item $_ -Recurse -Force }
+    Set-UserPath $false
+    "DriveChat is uninstalled. Your history and settings stay in $env:LOCALAPPDATA\DriveChat."
+    return
+}
+
+New-Item -ItemType Directory -Force $target | Out-Null
+Copy-Item "$PSScriptRoot\App", "$PSScriptRoot\Cli" $target -Recurse
+foreach ($link in $links) {
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    $shortcut.TargetPath = Join-Path $target 'App\DriveChat.exe'
+    $shortcut.Save()
+}
+Set-UserPath $true
+foreach ($skill in $skills) {
+    New-Item -ItemType Directory -Force $skill | Out-Null
+    Copy-Item "$PSScriptRoot\skill\drivechat\*" $skill -Recurse -Force
+}
+'DriveChat is installed. Open a new terminal to use the drivechat command.'

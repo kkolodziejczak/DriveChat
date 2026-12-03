@@ -1,24 +1,19 @@
 namespace DriveChat.Core;
 
-/// <summary>A post as it reads now, after its edits. Deleted posts have no Message.</summary>
-/// <param name="Trust">Who signed it. Agents never receive messages that are not verified or from a removed device.</param>
-/// <param name="IsMine">Signed by this PC's key, or by another verified key of the same person.</param>
+/// <summary>A post as it reads now, after its edits. Deleted posts and posts by people not approved have no Message.</summary>
 public sealed record Message(
-    Guid Id, string Channel, string Sender, string SenderName, Via Via, DateTimeOffset SentAt,
-    string Text, Guid? ReplyTo, Via? EditedVia, TrustLevel Trust, bool IsMine)
+    Guid Id, string Chat, string Channel, string Sender, string SenderName, Via Via, DateTimeOffset SentAt,
+    string Text, Guid? ReplyTo, Via? EditedVia)
 {
-    public bool IsTrusted => Trust >= TrustLevel.Member;
-
     public bool Mentions(string handle) => Names.MentionsIn(Text).Contains(handle);
 }
 
 public static class Timeline
 {
-    /// <summary>The same events give the same result on every PC, whatever order they arrived in.</summary>
-    public static IReadOnlyList<Message> Build(IEnumerable<SignedEvent> events, Trust trust, string myKeyId, string myHandle)
+    public static IReadOnlyList<Message> Build(string chat, IEnumerable<SignedEvent> events, Trust trust)
     {
-        var all = events.OrderBy(e => e.Content.SentAt).ThenBy(e => e.Id).ToList();
-        var levels = all.ToDictionary(e => e.Id, e => trust.LevelOf(e.KeyId, e.Content.Sender, e.Id));
+        var all = events.Where(e => trust.ApprovedAs(e.KeyId)?.Handle == e.Content.Sender)
+            .OrderBy(e => e.Content.SentAt).ThenBy(e => e.Id).ToList();
         var posts = all.Where(e => e.Content is Post).ToDictionary(e => e.Id);
         var deleted = new HashSet<Guid>();
         var edits = new Dictionary<Guid, Edit>();
@@ -29,22 +24,15 @@ public static class Timeline
             if (e.Content is Edit edit && BySamePerson(e, edit.Target)) edits[edit.Target] = edit;
         }
 
-        return posts.Values.Where(p => !deleted.Contains(p.Id)).Select(p =>
+        return all.Where(e => e.Content is Post && !deleted.Contains(e.Id)).Select(e =>
         {
-            var post = (Post)p.Content;
-            var edit = edits.GetValueOrDefault(p.Id);
-            var level = levels[p.Id];
-            var name = IsTrusted(p.Id) ? trust.NameOf(p.KeyId)! : post.SenderName;
-            var isMine = p.KeyId == myKeyId || IsTrusted(p.Id) && post.Sender == myHandle && trust.LevelOf(myKeyId, myHandle, p.Id) is var mine && mine != TrustLevel.NotVerified;
-            return new Message(p.Id, post.Channel, post.Sender, name, post.Via, post.SentAt,
-                edit?.Text ?? post.Text, post.ReplyTo, edit?.Via, level, isMine);
+            var post = (Post)e.Content;
+            var edit = edits.GetValueOrDefault(e.Id);
+            return new Message(e.Id, chat, post.Channel, post.Sender, trust.ApprovedAs(e.KeyId)!.Value.Name, post.Via, post.SentAt,
+                edit?.Text ?? post.Text, post.ReplyTo, edit?.Via);
         }).ToList();
 
-        bool IsTrusted(Guid id) => levels[id] >= TrustLevel.Member;
-
-        // A removed device changes nothing more, not even its own messages.
-        bool BySamePerson(SignedEvent change, Guid target) => levels[change.Id] != TrustLevel.Removed
-            && posts.TryGetValue(target, out var post) && post.Content.Channel == change.Content.Channel
-            && (post.KeyId == change.KeyId || IsTrusted(change.Id) && IsTrusted(post.Id) && post.Content.Sender == change.Content.Sender);
+        bool BySamePerson(SignedEvent change, Guid target) => posts.TryGetValue(target, out var post)
+            && post.Content.Channel == change.Content.Channel && post.Content.Sender == change.Content.Sender;
     }
 }

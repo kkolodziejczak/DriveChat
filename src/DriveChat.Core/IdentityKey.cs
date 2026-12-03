@@ -2,29 +2,13 @@ using System.Security.Cryptography;
 
 namespace DriveChat.Core;
 
-/// <summary>A key that signs. Its public half is the identity others vouch for.</summary>
+/// <summary>A key that signs. Its public half is the identity others approve.</summary>
 public sealed class IdentityKey(ECDsa key) : IDisposable
 {
-    private const int CodeLength = 20;
-    private const string CodeLetters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // without I, O, 0 and 1, which look alike
-
     public byte[] PublicKey { get; } = key.ExportSubjectPublicKeyInfo();
     public string Id => IdOf(PublicKey);
 
     public static string IdOf(byte[] publicKey) => Convert.ToHexStringLower(SHA256.HashData(publicKey));
-
-    /// <summary>100 bits of the key's hash, short enough to read out on a call.</summary>
-    public static string CodeOf(byte[] publicKey)
-    {
-        var hash = SHA256.HashData(publicKey);
-        var letters = Enumerable.Range(0, CodeLength).Select(i =>
-        {
-            var bit = i * 5;
-            var pair = (hash[bit / 8] << 8) | hash[bit / 8 + 1];
-            return CodeLetters[(pair >> (11 - bit % 8)) & 31];
-        });
-        return string.Join('-', letters.Chunk(4).Select(c => new string(c)));
-    }
 
     /// <summary>The key of this PC and Windows user, kept in the security chip where there is one. It cannot be exported.</summary>
     public static IdentityKey OfThisPc(string name)

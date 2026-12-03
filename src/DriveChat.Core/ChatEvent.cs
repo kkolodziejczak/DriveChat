@@ -29,7 +29,6 @@ public abstract record ChatEvent
     public required string Team { get; init; }
     public required string Channel { get; init; }
     public required string Sender { get; init; }
-    public required string SenderName { get; init; }
     public required Via Via { get; init; }
     public required DateTimeOffset SentAt { get; init; }
     public Guid Nonce { get; init; } = Guid.NewGuid(); // keeps two equal messages apart
@@ -43,7 +42,7 @@ public abstract record ChatEvent
         {
             var parsed = JsonSerializer.Deserialize<ChatEvent>(Encoding.UTF8.GetString(payload), Options);
             return parsed is not null && Names.IsValid(parsed.Sender) && Names.IsValid(parsed.Channel) && Enum.IsDefined(parsed.Via)
-                && parsed.SenderName.Length is > 0 and <= 80 && parsed.HasValidContent ? parsed : null;
+                && parsed.HasValidContent ? parsed : null;
         }
         catch (JsonException) { return null; }
         catch (NotSupportedException) { return null; } // an event without a kind

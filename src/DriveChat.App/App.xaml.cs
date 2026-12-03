@@ -8,9 +8,9 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        // Until the main window exists, closing the setup dialog must not end the app.
+        // Until the main window exists, closing the welcome dialog must not end the app.
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        var settings = LoadSettings() ?? SetupDialog.Ask(null, null);
+        var settings = LoadSettings() ?? WelcomeDialog.Ask();
         if (settings is null)
         {
             Shutdown();
@@ -24,7 +24,7 @@ public partial class App : Application
     private static Settings? LoadSettings()
     {
         try { return Settings.Load(); }
-        catch (ChatException e)
+        catch (Exception e) when (ChatException.IsShown(e))
         {
             MessageBox.Show(e.Message, "DriveChat", MessageBoxButton.OK, MessageBoxImage.Warning);
             return null;

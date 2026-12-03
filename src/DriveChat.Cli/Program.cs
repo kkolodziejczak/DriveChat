@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using DriveChat.Cli;
 using DriveChat.Core;
 
@@ -11,7 +11,7 @@ try
     else Console.WriteLine(await Commands.Run(args, Console.In));
     return 0;
 }
-catch (Exception e) when (e is ChatException or IOException or UnauthorizedAccessException)
+catch (Exception e) when (ChatException.IsShown(e))
 {
     Console.Error.WriteLine(e.Message);
     return 1;
