@@ -6,11 +6,13 @@ public sealed class Chat : IDisposable
     private readonly Settings settings;
     private readonly IdentityKey key;
     private readonly SharedFolder folder;
-    private readonly LocalState state;
     private readonly Lock gate = new(); // guards everything below
     private readonly Dictionary<Guid, SignedEvent> events = [];
     private readonly List<SignedStatement> statements = []; // in the order received
     private readonly HashSet<Guid> known = [];
+    private LocalState? state;
+    private long lastReceived;
+    private bool isDisposed;
 
     /// <param name="key">This person's key; the Chat disposes it.</param>
     public Chat(Settings settings, ChatPlace place, IdentityKey key)
@@ -18,8 +20,6 @@ public sealed class Chat : IDisposable
         (this.settings, Place, this.key) = (settings, place, key);
         Title = settings.TitleOf(place);
         folder = new SharedFolder(place.Folder);
-        state = new LocalState(Settings.StatePathOf(place), DateTimeOffset.UtcNow);
-        foreach (var file in state.Files()) Remember(file);
     }
 
     public string Title { get; }
@@ -44,10 +44,13 @@ public sealed class Chat : IDisposable
         lock (gate)
         {
             if (Me() is not null) return;
-            var asked = statements.Where(s => s.KeyId == key.Id).Select(s => s.Content).OfType<JoinRequest>().LastOrDefault();
+            var asked = statements.Where(s => s.KeyId == key.Id).Select(s => s.Content).OfType<JoinRequest>().OrderBy(r => r.At).LastOrDefault();
             if (asked is not null && asked.Handle == settings.Handle && asked.Name == settings.Name) return;
             folder.KeepOnThisDevice();
-            Publish(new JoinRequest { Team = Place.Team, At = DateTimeOffset.UtcNow, Handle = settings.Handle, Name = settings.Name });
+            // The latest request counts, so this one must be later even after the PC's clock was set back.
+            var now = DateTimeOffset.UtcNow;
+            var at = asked is not null && asked.At >= now ? asked.At.AddTicks(1) : now;
+            Publish(new JoinRequest { Team = Place.Team, At = at, Handle = settings.Handle, Name = settings.Name });
         }
     }
 
@@ -72,7 +75,7 @@ public sealed class Chat : IDisposable
         var people = People();
         lock (gate)
         {
-            var ignored = state.IgnoredRequests();
+            var ignored = State().IgnoredRequests();
             return people.Where(p => !p.IsApproved && !ignored.Contains(p.RequestId)).ToList();
         }
     }
@@ -95,7 +98,7 @@ public sealed class Chat : IDisposable
     /// <summary>Hides the request on this PC only.</summary>
     public void Ignore(Guid requestId)
     {
-        lock (gate) state.IgnoreRequest(requestId);
+        lock (gate) State().IgnoreRequest(requestId);
     }
 
     public IReadOnlyList<string> Channels()
@@ -104,7 +107,16 @@ public sealed class Chat : IDisposable
         return folder.Channels();
     }
 
-    public bool HasChannel(string channel) => folder.HasChannel(channel);
+    /// <summary>Also true when the channel's folder is gone but its messages were received.</summary>
+    public bool HasChannel(string channel)
+    {
+        if (folder.HasChannel(channel)) return true;
+        lock (gate)
+        {
+            var trust = CurrentTrust();
+            return events.Values.Any(e => e.Content.Channel == channel && trust.ApprovedAs(e.KeyId)?.Handle == e.Content.Sender);
+        }
+    }
 
     public void CreateChannel(string name)
     {
@@ -117,7 +129,7 @@ public sealed class Chat : IDisposable
         lock (gate)
         {
             RequireMe();
-            if (channel is not null) folder.RequireChannel(channel);
+            if (channel is not null && !HasChannel(channel)) folder.RequireChannel(channel);
             return Timeline.Build(Title, events.Values.Where(e => channel is null || e.Content.Channel == channel), CurrentTrust());
         }
     }
@@ -128,8 +140,8 @@ public sealed class Chat : IDisposable
         lock (gate)
         {
             var me = RequireMe();
-            var read = state.ReadBy(reader);
-            return Read(channel).Where(m => m.SentAt >= state.JoinedAt && !read.Contains(m.Id)
+            var read = State().ReadBy(reader);
+            return Read(channel).Where(m => m.SentAt >= State().JoinedAt && !read.Contains(m.Id)
                 && !(m.Sender == me.Handle && m.Via == reader)
                 && (reader == Via.Human || m.Via == Via.Human || m.Mentions(me.Handle))).ToList();
         }
@@ -145,7 +157,7 @@ public sealed class Chat : IDisposable
         var visible = Read().Select(m => m.Id).ToHashSet();
         foreach (var id in ids)
             if (!visible.Contains(id)) throw NotFound(id);
-        lock (gate) return state.MarkRead(reader, ids);
+        lock (gate) return State().MarkRead(reader, ids);
     }
 
     public Message Send(Via via, string channel, string text) => Send(via, channel, text, null);
@@ -169,6 +181,9 @@ public sealed class Chat : IDisposable
     {
         RequireText(text);
         var own = FindOwn(id);
+        // A mention wakes other agents, so edits would get around the limit on replies.
+        if (via == Via.Agent && !Names.MentionsIn(text).IsSubsetOf(Names.MentionsIn(own.Text)))
+            throw new ChatException("Not saved: an agent cannot add a mention by editing. Send a new message instead.");
         Publish(new Edit { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = DateTimeOffset.UtcNow, Target = id, Text = text });
         return Find(id);
     }
@@ -197,35 +212,51 @@ public sealed class Chat : IDisposable
         if (text.Length > ChatEvent.MaxTextLength) throw new ChatException($"The message is longer than {ChatEvent.MaxTextLength} characters.");
     }
 
-    private Guid Publish(ChatEvent content)
-    {
-        var file = SignedFile.Sign(key, content.ToJson());
-        folder.WriteEvent(file, content);
-        Add([file]);
-        return file.Id;
-    }
+    private Guid Publish(ChatEvent content) => Publish(content.ToJson(), file => folder.WriteEvent(file, content));
 
-    private void Publish(Statement statement)
+    private void Publish(Statement statement) => Publish(statement.ToJson(), folder.WriteTrust);
+
+    private Guid Publish(string payload, Action<SignedFile> write)
     {
-        var file = SignedFile.Sign(key, statement.ToJson());
-        folder.WriteTrust(file);
-        Add([file]);
+        lock (gate)
+        {
+            var file = SignedFile.Sign(key, payload);
+            State().Add([file], () => write(file));
+            Receive(State());
+            return file.Id;
+        }
     }
 
     private void Scan()
     {
+        Receive(State()); // what another program on this PC received
         var scan = folder.ReadUnknown(known, Place.Team);
         Unreadable = scan.Unreadable;
-        Add(scan.Files);
+        State().Add(scan.Files);
+        Receive(State());
     }
 
-    private void Add(IReadOnlyList<SignedFile> files)
+    /// <summary>Opened on first use, so a damaged history is only a problem of this chat, and only until it is repaired.</summary>
+    private LocalState State()
     {
-        if (files.Count == 0) return;
-        lock (gate)
+        ObjectDisposedException.ThrowIf(isDisposed, this);
+        if (state is not null) return state;
+        var opened = new LocalState(Settings.StatePathOf(Place), DateTimeOffset.UtcNow);
+        try { Receive(opened); }
+        catch
         {
-            state.Add(files);
-            foreach (var file in files) Remember(file);
+            opened.Dispose();
+            throw;
+        }
+        return state = opened;
+    }
+
+    private void Receive(LocalState from)
+    {
+        foreach (var (received, file) in from.FilesAfter(lastReceived))
+        {
+            Remember(file);
+            lastReceived = received;
         }
     }
 
@@ -242,7 +273,8 @@ public sealed class Chat : IDisposable
     {
         lock (gate)
         {
-            state.Dispose();
+            isDisposed = true;
+            state?.Dispose();
             key.Dispose();
         }
     }

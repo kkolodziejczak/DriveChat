@@ -21,9 +21,12 @@ public sealed class SharedFolder(string root)
     public FolderContents Contents()
     {
         if (!Directory.Exists(root)) return FolderContents.Missing;
-        if (Directory.Exists(trustRoot) || Directory.Exists(channelsRoot)) return FolderContents.Chat;
+        if (File.Exists(TeamPath)) return FolderContents.Chat;
         // Windows and OneDrive put hidden files such as desktop.ini into folders.
-        return new DirectoryInfo(root).EnumerateFileSystemInfos().All(f => f.Attributes.HasFlag(FileAttributes.Hidden)) ? FolderContents.Empty : FolderContents.Other;
+        var visible = new DirectoryInfo(root).EnumerateFileSystemInfos().Where(f => !f.Attributes.HasFlag(FileAttributes.Hidden)).Select(f => f.FullName).ToList();
+        return visible.Count == 0 ? FolderContents.Empty
+            : visible.All(p => p == trustRoot || p == channelsRoot) ? FolderContents.Chat // still downloading
+            : FolderContents.Other;
     }
 
     /// <summary>Sets up the file structure. Returns the new chat's team id.</summary>
@@ -63,7 +66,7 @@ public sealed class SharedFolder(string root)
     {
         RequireAvailable();
         return !Directory.Exists(channelsRoot) ? [] : new DirectoryInfo(channelsRoot).EnumerateDirectories()
-            .Select(d => d.Name).Where(Names.IsValid).Order(StringComparer.Ordinal).ToList();
+            .Select(d => d.Name.ToLowerInvariant()).Where(Names.IsValid).Order(StringComparer.Ordinal).ToList(); // Windows finds folders in any case
     }
 
     public void CreateChannel(string name)
@@ -102,27 +105,38 @@ public sealed class SharedFolder(string root)
     public ScanResult ReadUnknown(IReadOnlySet<Guid> known, string team)
     {
         RequireTeam(team);
-        var trust = Unknown(trustRoot);
-        var events = Channels().SelectMany(c => Unknown(Path.Combine(channelsRoot, c))).DistinctBy(f => f.Id).ToList();
+        var locked = 0;
+        var trust = Unknown(trustRoot).ToList();
+        var events = Channels().SelectMany(c => Unknown(Path.Combine(channelsRoot, c))).ToList();
 
         // Opening a file is slow under OneDrive and virus scanners, so a first read of long history needs parallel reads.
         var files = trust.Select(f => (f.Id, f.Path, IsTrust: true)).Concat(events.Select(f => (f.Id, f.Path, IsTrust: false)))
             .AsParallel().WithDegreeOfParallelism(Math.Min(16, 2 * Environment.ProcessorCount))
             .Select(f => (File: TryRead(f.Path, f.Id), f.IsTrust))
             .Select(f => (f.File, At: f.File is null ? null : f.IsTrust ? TimeOfStatement(f.File) : TimeOfEvent(f.File)))
-            .Where(f => f.At is not null).Select(f => (File: f.File!, f.At)).ToList();
-        return new ScanResult([.. files.OrderBy(f => f.At).ThenBy(f => f.File.Id).Select(f => f.File)], trust.Count + events.Count - files.Count);
+            .Where(f => f.At is not null).Select(f => (File: f.File!, f.At)).AsEnumerable()
+            .DistinctBy(f => f.File.Id).ToList(); // only now, because one of two copies may be broken
+        var found = trust.Concat(events).DistinctBy(f => f.Id).Count();
+        return new ScanResult([.. files.OrderBy(f => f.At).ThenBy(f => f.File.Id).Select(f => f.File)], found - files.Count + locked);
 
         DateTimeOffset? TimeOfStatement(SignedFile file) => Statement.Parse(file.Payload) is { } s && s.Team == team ? s.At : null;
         DateTimeOffset? TimeOfEvent(SignedFile file) => ChatEvent.Parse(file.Payload) is { } e && e.Team == team ? e.SentAt : null;
 
-        List<(Guid Id, string Path)> Unknown(string directory)
+        IEnumerable<(Guid Id, string Path)> Unknown(string directory)
         {
-            var found = new List<(Guid, string)>();
-            if (!Directory.Exists(directory)) return found;
-            foreach (var path in Directory.EnumerateFiles(directory, "*.json", SearchOption.AllDirectories))
-                if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "D", out var id) && !known.Contains(id)) found.Add((id, path));
-            return found;
+            if (!Directory.Exists(directory)) return [];
+            try
+            {
+                var here = Directory.EnumerateFiles(directory, "*.json")
+                    .Where(path => Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "D", out var id) && !known.Contains(id))
+                    .Select(path => (Guid.Parse(Path.GetFileNameWithoutExtension(path)), path)).ToList();
+                return [.. here, .. Directory.GetDirectories(directory).SelectMany(Unknown)];
+            }
+            catch (UnauthorizedAccessException)
+            {
+                locked++;
+                return [];
+            }
         }
     }
 

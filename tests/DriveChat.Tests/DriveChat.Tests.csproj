@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,11 +17,18 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="System.IO" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\DriveChat.Core\DriveChat.Core.csproj" />
     <ProjectReference Include="..\..\src\DriveChat.Cli\DriveChat.Cli.csproj" />
+  </ItemGroup>
+
+  <!-- Linked, not referenced: DriveChat.dll and drivechat.dll would overwrite each other in one folder. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\DriveChat.App\*.cs" Link="App\%(Filename)%(Extension)" />
+    <Page Include="..\..\src\DriveChat.App\*.xaml" Link="%(Filename)%(Extension)" Generator="MSBuild:Compile" />
   </ItemGroup>
 
 </Project>

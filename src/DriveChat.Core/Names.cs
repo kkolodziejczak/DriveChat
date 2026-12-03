@@ -15,6 +15,8 @@ public static partial class Names
     public static bool IsPlainText(string text) => text.EnumerateRunes().All(r => Rune.GetUnicodeCategory(r) is not
         (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator));
 
+    public static bool IsPersonName(string text) => !string.IsNullOrWhiteSpace(text) && text.Length <= 80 && IsPlainText(text);
+
     public static string Require(string name, string what) => IsValid(name)
         ? name
         : throw new ChatException($"'{name}' is not a valid {what}. Use up to 40 lowercase letters, numbers and dashes, starting with a letter or number.");

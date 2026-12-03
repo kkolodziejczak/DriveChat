@@ -12,30 +12,44 @@ public sealed class LocalState : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, DefaultTimeout = 30, Pooling = false }.ToString());
-        db.Open();
-        Execute("PRAGMA journal_mode = WAL");
-        Execute("""
-            CREATE TABLE IF NOT EXISTS files(received INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, json TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS read_marks(reader TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(reader, id));
-            CREATE TABLE IF NOT EXISTS ignored(id TEXT PRIMARY KEY);
-            CREATE TABLE IF NOT EXISTS joined(only INTEGER PRIMARY KEY CHECK(only = 1), at TEXT NOT NULL);
-            """);
-        Execute("INSERT OR IGNORE INTO joined VALUES(1, $at)", ("$at", now.ToString("O")));
-        JoinedAt = Query("SELECT at FROM joined", r => DateTimeOffset.Parse(r.GetString(0), CultureInfo.InvariantCulture)).Single();
+        try
+        {
+            db.Open();
+            Execute("PRAGMA journal_mode = WAL");
+            Execute("""
+                CREATE TABLE IF NOT EXISTS files(received INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS read_marks(reader TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(reader, id));
+                CREATE TABLE IF NOT EXISTS ignored(id TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS joined(only INTEGER PRIMARY KEY CHECK(only = 1), at TEXT NOT NULL);
+                """);
+            Execute("INSERT OR IGNORE INTO joined VALUES(1, $at)", ("$at", now.ToString("O")));
+            JoinedAt = Query("SELECT at FROM joined", r => DateTimeOffset.Parse(r.GetString(0), CultureInfo.InvariantCulture)).Single();
+        }
+        catch
+        {
+            db.Dispose(); // else the damaged file stays locked
+            throw;
+        }
     }
 
     /// <summary>Older messages are history: they never count as new.</summary>
     public DateTimeOffset JoinedAt { get; }
 
-    /// <summary>In the order received. Their signatures were checked before they were added.</summary>
-    public IReadOnlyList<SignedFile> Files() =>
-        Query("SELECT json FROM files ORDER BY received", r => SignedFile.ParseOwnCache(r.GetString(0)) ?? throw new ChatException("The local history is damaged."));
+    /// <summary>
+    /// In the order in which this PC received them, whichever program did. Their signatures were checked before they were added.
+    /// </summary>
+    public IReadOnlyList<(long Received, SignedFile File)> FilesAfter(long received) =>
+        Query("SELECT received, json FROM files WHERE received > $r ORDER BY received",
+            r => (r.GetInt64(0), SignedFile.ParseOwnCache(r.GetString(1)) ?? throw new ChatException("The local history is damaged.")), ("$r", received));
 
-    public void Add(IEnumerable<SignedFile> files)
+    /// <param name="publish">Runs after the files are stored and before that counts, so a failure of either leaves nothing behind.</param>
+    public void Add(IReadOnlyList<SignedFile> files, Action? publish = null)
     {
+        if (files.Count == 0) return;
         using var transaction = db.BeginTransaction();
         foreach (var file in files)
             Execute("INSERT OR IGNORE INTO files(id, json) VALUES($id, $json)", ("$id", file.Id.ToString()), ("$json", file.ToJson()));
+        publish?.Invoke();
         transaction.Commit();
     }
 

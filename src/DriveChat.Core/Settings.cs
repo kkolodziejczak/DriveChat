@@ -37,7 +37,7 @@ public sealed record Settings(string Name, string Handle, IReadOnlyList<ChatPlac
 
     public static Settings Create(string name, string handle, IReadOnlyList<ChatPlace>? chats = null) =>
         string.IsNullOrWhiteSpace(name) || name.Trim().Length > 80 ? throw new ChatException("Enter a name of up to 80 characters.")
-        : !Names.IsPlainText(name.Trim()) ? throw new ChatException("The name has characters that cannot be shown.")
+        : !Names.IsPersonName(name.Trim()) ? throw new ChatException("The name has characters that cannot be shown.")
         : new Settings(name.Trim(), Names.Require(handle.Trim(), "handle"), chats ?? []);
 
     /// <summary>Adds the chat in this folder, or starts one there when it is empty and <paramref name="startNew"/> is set. A chat that moved gets its new folder.</summary>
@@ -55,19 +55,27 @@ public sealed record Settings(string Name, string Handle, IReadOnlyList<ChatPlac
             _ => throw new ChatException("This folder has other files in it. Choose a chat folder or an empty one."),
         };
         var place = new ChatPlace(folder, team);
-        // A known chat that was moved keeps its place in the list.
-        return (this with { Chats = Chats.Any(c => c.Team == team) ? Chats.Select(c => c.Team == team ? place : c).ToList() : [.. Chats, place] }, place);
+        // A known chat that was moved keeps its place in the list. A folder that now holds another chat leaves the old one.
+        var replaced = Chats.FirstOrDefault(c => c.Team == team) ?? Chats.FirstOrDefault(IsHere);
+        return (this with { Chats = replaced is null ? [.. Chats, place] : Chats.Where(c => c == replaced || !IsHere(c)).Select(c => c == replaced ? place : c).ToList() }, place);
+
+        bool IsHere(ChatPlace c) => string.Equals(c.Folder, folder, StringComparison.OrdinalIgnoreCase);
     }
 
     public Settings WithoutChat(ChatPlace place) => this with { Chats = Chats.Where(c => c != place).ToList() };
 
-    /// <summary>The folder's name, with a number where several chats share one.</summary>
+    /// <summary>The folder's name, with a number where an earlier chat has that title. Adding a chat changes no other title.</summary>
     public string TitleOf(ChatPlace place)
     {
-        var name = NameOf(place);
-        var sameName = Chats.Where(c => string.Equals(NameOf(c), name, StringComparison.OrdinalIgnoreCase)).ToList();
-        var at = sameName.IndexOf(place);
-        return at <= 0 ? name : $"{name} ({at + 1})";
+        var titles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var chat in Chats)
+        {
+            var name = NameOf(chat);
+            var title = name;
+            for (var number = 2; !titles.Add(title); number++) title = $"{name} ({number})";
+            if (chat == place) return title;
+        }
+        return NameOf(place);
     }
 
     private static string NameOf(ChatPlace place) => Path.GetFileName(place.Folder) is { Length: > 0 } name ? name : place.Folder;
@@ -80,9 +88,13 @@ public sealed record Settings(string Name, string Handle, IReadOnlyList<ChatPlac
         if (!File.Exists(FilePath)) return null;
         try
         {
-            return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) is { } raw ? Create(raw.Name ?? "", raw.Handle ?? "", raw.Chats) : null;
+            return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) is { } raw && (raw.Chats ?? []).All(IsValid)
+                ? Create(raw.Name ?? "", raw.Handle ?? "", raw.Chats) : throw Damaged();
         }
-        catch (JsonException) { throw new ChatException($"Settings are damaged: {FilePath}. Delete that file and start again."); }
+        catch (JsonException) { throw Damaged(); }
+
+        static bool IsValid(ChatPlace? place) => place is { Folder: not null, Team: not null } && Path.IsPathFullyQualified(place.Folder) && TeamId.IsValid(place.Team);
+        static ChatException Damaged() => new($"Settings are damaged: {FilePath}. Delete that file and start again.");
     }
 
     public void Save()

@@ -20,7 +20,14 @@ public sealed class ChatList : IDisposable
     public ChatList(Settings settings, Func<IdentityKey>? openKey = null)
     {
         openKey ??= Settings.OpenKey;
-        All = settings.Chats.Select(place => new Chat(settings, place, openKey())).ToList();
+        var opened = new List<Chat>();
+        All = opened;
+        try { opened.AddRange(settings.Chats.Select(place => new Chat(settings, place, openKey()))); }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     public IReadOnlyList<Chat> All { get; }
@@ -47,8 +54,10 @@ public sealed class ChatList : IDisposable
     public Chat ForChannel(string? chat, string channel)
     {
         if (chat is not null) return Named(chat);
+        var unavailable = Summaries().FirstOrDefault(s => s.Status == ChatStatus.Unavailable);
         return Ready().Where(c => c.HasChannel(channel)).ToList() switch
         {
+            [_] when unavailable is not null => throw new ChatException($"{unavailable.Chat} is unavailable and may have a channel '{channel}' too. Name the chat."),
             [var only] => only,
             [] => throw new ChatException($"No chat has a channel '{channel}'. List them with the chats command."),
             var several => throw new ChatException($"Several chats have a channel '{channel}'. Name the chat: {string.Join(", ", several.Select(c => c.Title))}"),

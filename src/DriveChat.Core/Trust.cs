@@ -26,7 +26,7 @@ public abstract record Statement
         try
         {
             var parsed = JsonSerializer.Deserialize<Statement>(Encoding.UTF8.GetString(payload), Options);
-            return parsed is JoinRequest r && !(Names.IsValid(r.Handle) && r.Name.Length is > 0 and <= 80 && Names.IsPlainText(r.Name)) ? null : parsed;
+            return parsed is JoinRequest r && !(Names.IsValid(r.Handle) && Names.IsPersonName(r.Name)) ? null : parsed;
         }
         catch (JsonException) { return null; }
         catch (NotSupportedException) { return null; } // a statement without a kind
@@ -55,20 +55,26 @@ public sealed class Trust
 {
     private sealed record Approved(JoinRequest Request, Guid RequestId, string? By);
 
-    private readonly List<SignedStatement> all;
-    private readonly Dictionary<Guid, SignedStatement> requests;
+    private readonly Dictionary<Guid, SignedStatement> requests = [];
     private readonly Dictionary<string, Approved> approved = [];
 
     /// <param name="inOrderReceived">This team's statements, which must stay in the order in which this PC received them.</param>
     public Trust(string team, IEnumerable<SignedStatement> inOrderReceived)
     {
-        all = inOrderReceived.ToList();
-        requests = all.Where(s => s.Content is JoinRequest).ToDictionary(s => s.Id);
-        if (all.FirstOrDefault(s => s.KeyId == TeamId.FounderOf(team) && s.Content is JoinRequest) is { } founder)
-            approved.Add(founder.KeyId, new Approved((JoinRequest)founder.Content, founder.Id, null));
+        var founder = TeamId.FounderOf(team);
+        var approvals = new List<SignedStatement>();
+        foreach (var s in inOrderReceived)
+        {
+            if (s.Content is JoinRequest request)
+            {
+                requests.Add(s.Id, s);
+                if (s.KeyId == founder) approved.TryAdd(founder, new Approved(request, s.Id, null));
+            }
+            else approvals.Add(s);
 
-        // Repeated, because an approval can arrive before the one that approved its signer.
-        while (all.Any(TryApply)) { }
+            // An approval can arrive before its request or its signer's approval, and counts only from when those are there.
+            while (approvals.RemoveAll(TryApply) > 0) { }
+        }
     }
 
     private bool TryApply(SignedStatement s)
@@ -89,7 +95,7 @@ public sealed class Trust
     public IReadOnlyList<Person> People => requests.Values.GroupBy(r => r.KeyId).Select(g =>
     {
         if (approved.TryGetValue(g.Key, out var a)) return new Person(a.RequestId, g.Key, a.Request.Handle, a.Request.Name, true, a.By);
-        var latest = g.Last();
+        var latest = g.OrderBy(r => r.Content.At).Last();
         var asked = (JoinRequest)latest.Content;
         return new Person(latest.Id, g.Key, asked.Handle, asked.Name, false, null);
     }).OrderBy(p => p.Handle, StringComparer.Ordinal).ThenBy(p => p.KeyId, StringComparer.Ordinal).ToList();

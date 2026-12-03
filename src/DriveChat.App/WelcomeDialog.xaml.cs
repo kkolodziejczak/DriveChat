@@ -27,7 +27,7 @@ public partial class WelcomeDialog : Window
     {
         try
         {
-            var settings = Settings.Create(PersonName.Text, Handle.Text);
+            var settings = Settings.Create(PersonName.Text, Handle.Text, Settings.Load()?.Chats); // the command line may have added chats meanwhile
             using var key = Settings.OpenKey();
             saved = settings.WithChat(Folder.Text.Trim(), key, startNew: true).Settings;
             saved.Save();

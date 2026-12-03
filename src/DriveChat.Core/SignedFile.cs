@@ -57,5 +57,6 @@ public sealed class SignedFile
             return read == Key.Length && key.KeySize == 256 && key.VerifyData(Payload, Signature, HashAlgorithmName.SHA256);
         }
         catch (CryptographicException) { return false; }
+        catch (PlatformNotSupportedException) { return false; } // an impossible or unknown kind of key
     }
 }

@@ -116,12 +116,13 @@ public static class Commands
 
     private static ChatSummary AddChat(string folder, bool startNew)
     {
+        if (string.IsNullOrWhiteSpace(folder)) throw new ChatException("Enter the path of the chat folder.");
         using var key = Settings.OpenKey();
         var (settings, added) = LoadSettings().WithChat(Path.GetFullPath(folder), key, startNew);
         settings.Save();
         using var chats = new ChatList(settings);
         chats.At(added).AskToJoin();
-        return chats.Summaries().Single(s => s.Folder == added.Folder);
+        return chats.Summaries()[settings.Chats.ToList().IndexOf(added)];
     }
 
     public static Chat OneChat(this ChatList chats, string? title) => title is not null ? chats.Named(title)

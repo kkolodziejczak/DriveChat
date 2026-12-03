@@ -10,7 +10,7 @@ public partial class App : Application
         base.OnStartup(e);
         // Until the main window exists, closing the welcome dialog must not end the app.
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        var settings = LoadSettings() ?? WelcomeDialog.Ask();
+        var settings = LoadOrAsk();
         if (settings is null)
         {
             Shutdown();
@@ -21,9 +21,10 @@ public partial class App : Application
         MainWindow.Show();
     }
 
-    private static Settings? LoadSettings()
+    /// <summary>Null when there is nothing to show: damaged settings are not replaced by new ones.</summary>
+    private static Settings? LoadOrAsk()
     {
-        try { return Settings.Load(); }
+        try { return Settings.Load() ?? WelcomeDialog.Ask(); }
         catch (Exception e) when (ChatException.IsShown(e))
         {
             MessageBox.Show(e.Message, "DriveChat", MessageBoxButton.OK, MessageBoxImage.Warning);

@@ -21,7 +21,7 @@ public static partial class LinkedText
         var at = 0;
         foreach (Match match in WebLink().Matches(text))
         {
-            var shown = match.Value.TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '"', '\'');
+            var shown = WithoutSentenceEnd(match.Value);
             if (!Uri.TryCreate(shown, UriKind.Absolute, out var uri)) continue;
             block.Inlines.Add(new Run(text[at..match.Index]));
             var link = new Hyperlink(new Run(shown)) { NavigateUri = uri, ToolTip = uri.AbsoluteUri };
@@ -30,6 +30,19 @@ public static partial class LinkedText
             at = match.Index + shown.Length;
         }
         block.Inlines.Add(new Run(text[at..]));
+    }
+
+    /// <summary>Without the punctuation after a link, but with brackets that were opened inside it.</summary>
+    private static string WithoutSentenceEnd(string link)
+    {
+        while (link.Length > 0 && link[^1] switch
+        {
+            '.' or ',' or ';' or ':' or '!' or '?' or '"' or '\'' => true,
+            ')' => link.Count(c => c == ')') > link.Count(c => c == '('),
+            ']' => link.Count(c => c == ']') > link.Count(c => c == '['),
+            _ => false,
+        }) link = link[..^1];
+        return link;
     }
 
     [GeneratedRegex(@"https?://[^\s<>""]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

@@ -320,8 +320,10 @@ public partial class MainWindow : Window
         }
         else if (sent is not null)
         {
-            if (sending is not Mode.Editing) Composer.Clear(); // leaving an edit brings the draft back
-            SetMode(new Mode.Writing());
+            // Meanwhile the person may have started an edit, which keeps the sent text to bring it back later.
+            if (sending is not Mode.Editing && mode is Mode.Editing) beforeEditing = "";
+            else if (sending is not Mode.Editing) Composer.Clear();
+            if (ReferenceEquals(mode, sending)) SetMode(new Mode.Writing()); // leaving an edit brings the draft back
         }
         ShowSendState();
         await Refresh();

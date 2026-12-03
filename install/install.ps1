@@ -27,16 +27,28 @@ function Set-UserPath([bool]$Present) {
 if (-not $Uninstall -and -not ((Test-Path -LiteralPath "$PSScriptRoot\App\DriveChat.exe") -and (Test-Path -LiteralPath "$PSScriptRoot\Cli\drivechat.exe") -and (Test-Path -LiteralPath "$PSScriptRoot\skill\drivechat\SKILL.md"))) {
     throw 'Unzip the whole DriveChat folder first.'
 }
-if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+$new = "$target.new"
+$old = "$target.old"
+if ((Test-Path $old) -and -not (Test-Path $target)) { Move-Item $old $target } # an earlier update was cut off
+$new, $old | Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item $_ -Recurse -Force }
 if ($Uninstall) {
+    if (Test-Path $target) { Remove-Item $target -Recurse -Force }
     $links + $skills | Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item $_ -Recurse -Force }
     Set-UserPath $false
     "DriveChat is uninstalled. Your history and settings stay in $env:LOCALAPPDATA\DriveChat."
     return
 }
 
-New-Item -ItemType Directory -Force $target | Out-Null
-Copy-Item -LiteralPath "$PSScriptRoot\App", "$PSScriptRoot\Cli" $target -Recurse
+# The installed version stays until the new one is copied completely.
+New-Item -ItemType Directory -Force $new | Out-Null
+Copy-Item -LiteralPath "$PSScriptRoot\App", "$PSScriptRoot\Cli" $new -Recurse
+if (Test-Path $target) { Move-Item $target $old }
+try { Move-Item $new $target }
+catch {
+    if (Test-Path $old) { Move-Item $old $target }
+    throw
+}
+if (Test-Path $old) { Remove-Item $old -Recurse -Force }
 foreach ($link in $links) {
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
     $shortcut.TargetPath = Join-Path $target 'App\DriveChat.exe'

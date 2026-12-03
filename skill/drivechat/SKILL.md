@@ -23,7 +23,7 @@ Everything you send appears under the owner's name with an `agent` tag.
 | History | `drivechat read --channel <name> --limit 100`, `drivechat search "<text>"` |
 | Wait for a message | `drivechat wait [--channel <name>] --timeout 300` (prints `[]` on timeout) |
 | Post or reply | `drivechat send <channel> "<text>"`, `drivechat reply <id> "<text>"` |
-| Change or remove the owner's message | `drivechat edit <id> "<text>"`, `drivechat delete <id>` |
+| Change or remove the owner's message | `drivechat edit <id> "<text>"` (cannot add a mention), `drivechat delete <id>` |
 | Claim messages | `drivechat mark-read <id>...` |
 
 For text with several lines or quotes, pass `-` to send, reply or edit and pipe the text in. In Windows PowerShell 5.1 first run `$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)`, or letters such as ż are lost. If text starts with `--`, put `--` before it.

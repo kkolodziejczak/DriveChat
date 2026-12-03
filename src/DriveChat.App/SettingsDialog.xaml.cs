@@ -10,6 +10,7 @@ public partial class SettingsDialog : Window
         public string RemoveLabel => $"Remove {Title}";
     }
 
+    private readonly List<ChatPlace> removed = [];
     private Settings settings;
 
     private SettingsDialog(Settings current)
@@ -32,7 +33,9 @@ public partial class SettingsDialog : Window
 
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
-        settings = settings.WithoutChat(((ChatLine)((FrameworkElement)sender).DataContext).Place);
+        var place = ((ChatLine)((FrameworkElement)sender).DataContext).Place;
+        removed.Add(place);
+        settings = settings.WithoutChat(place);
         ShowChats();
     }
 
@@ -40,7 +43,9 @@ public partial class SettingsDialog : Window
     {
         try
         {
-            settings = Settings.Create(PersonName.Text, Handle.Text, settings.Chats);
+            // From disk, because the command line may have added chats while this was open.
+            var chats = (Settings.Load() ?? settings).Chats.Except(removed).ToList();
+            settings = Settings.Create(PersonName.Text, Handle.Text, chats);
             settings.Save();
             DialogResult = true;
         }

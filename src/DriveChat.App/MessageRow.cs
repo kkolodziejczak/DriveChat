@@ -4,12 +4,17 @@ using DriveChat.Core;
 
 namespace DriveChat.App;
 
-/// <summary>One message as the list shows it.</summary>
-public sealed record MessageRow(Message Message, string? ReplyToName, bool IsMine, bool MentionsMe) : INotifyPropertyChanged
+/// <summary>One message as the list shows it. Not a record: the list finds its rows by identity while they change.</summary>
+public sealed class MessageRow(Message message, string? replyToName, bool isMine, bool mentionsMe) : INotifyPropertyChanged
 {
     private bool isOpen;
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public Message Message => message;
+    public string? ReplyToName => replyToName;
+    public bool IsMine => isMine;
+    public bool MentionsMe => mentionsMe;
 
     /// <summary>A long message shows all its lines.</summary>
     public bool IsOpen

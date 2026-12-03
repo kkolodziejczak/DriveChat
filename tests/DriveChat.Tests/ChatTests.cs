@@ -8,7 +8,7 @@ using DriveChat.Core;
 
 namespace DriveChat.Tests;
 
-public sealed class ChatTests : IDisposable
+public sealed partial class ChatTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("drivechat-").FullName;
     private readonly List<IDisposable> opened = [];
@@ -661,7 +661,7 @@ public sealed class ChatTests : IDisposable
         Directory.CreateDirectory(Settings.Home);
         File.WriteAllText(Path.Combine(Settings.Home, "key-id.txt"), "the key used before");
         try { Assert.Contains("key", Assert.Throws<ChatException>(() => Settings.OpenKey().Dispose()).Message); }
-        finally { DeleteKeys("DriveChat-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Settings.Home.ToUpperInvariant())))[..12]); }
+        finally { DeleteKeyOfHome(); }
     }
 
     [Fact]
@@ -710,8 +710,11 @@ public sealed class ChatTests : IDisposable
             await Assert.ThrowsAsync<ChatException>(() => Cli("approve x"));
             Assert.Contains("removed", await Cli("remove-chat shared"));
         }
-        finally { DeleteKeys("DriveChat-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Settings.Home.ToUpperInvariant())))[..12]); }
+        finally { DeleteKeyOfHome(); }
     }
+
+    private static void DeleteKeyOfHome() =>
+        DeleteKeys("DriveChat-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Settings.Home.ToUpperInvariant())))[..12]);
 
     private static void DeleteKeys(string name)
     {

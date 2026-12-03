@@ -66,7 +66,7 @@ internal sealed class ChatTools(ChatList chats)
     [McpServerTool(Name = "reply"), Description("Reply to a message.")]
     public string Reply(Guid messageId, string text) => Run(() => chats.WithMessage(messageId).Reply(Via.Agent, messageId, text));
 
-    [McpServerTool(Name = "edit"), Description("Change one of the owner's messages.")]
+    [McpServerTool(Name = "edit"), Description("Change one of the owner's messages. Cannot add a mention.")]
     public string Edit(Guid messageId, string text) => Run(() => chats.WithMessage(messageId).Edit(Via.Agent, messageId, text));
 
     [McpServerTool(Name = "delete", Destructive = true), Description("Delete one of the owner's messages for everyone.")]
