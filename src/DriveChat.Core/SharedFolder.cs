@@ -53,16 +53,19 @@ public sealed class SharedFolder(string root)
     /// <summary>Reads files not known yet. Conflict copies are skipped, because their names are not plain ids.</summary>
     public ScanResult ReadUnknown(IReadOnlySet<Guid> known)
     {
-        var found = new Dictionary<Guid, StoredEvent>();
-        var unreadable = 0;
+        var unknown = new Dictionary<Guid, (string Channel, string Path)>();
         foreach (var channel in Channels())
         foreach (var path in Directory.EnumerateFiles(Path.Combine(channelsRoot, channel), "*.json", SearchOption.AllDirectories))
         {
-            if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "D", out var id) || known.Contains(id) || found.ContainsKey(id)) continue;
-            if (TryRead(path, id) is { } e) found.Add(id, new StoredEvent(channel, e));
-            else unreadable++;
+            if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "D", out var id) && !known.Contains(id))
+                unknown.TryAdd(id, (channel, path));
         }
-        return new ScanResult([.. found.Values], unreadable);
+
+        // Opening a file is slow under OneDrive and virus scanners, so a first read of long history needs parallel reads.
+        var found = unknown.AsParallel().WithDegreeOfParallelism(Math.Min(16, 2 * Environment.ProcessorCount))
+            .Select(f => (f.Value.Channel, Event: TryRead(f.Value.Path, f.Key)))
+            .Where(f => f.Event is not null).Select(f => new StoredEvent(f.Channel, f.Event!)).ToList();
+        return new ScanResult(found, unknown.Count - found.Count);
     }
 
     private static ChatEvent? TryRead(string path, Guid id)
