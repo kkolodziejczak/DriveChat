@@ -1,6 +1,7 @@
 <Application x:Class="DriveChat.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sys="clr-namespace:System;assembly=System.Runtime"
              ShutdownMode="OnMainWindowClose">
   <Application.Resources>
     <SolidColorBrush x:Key="Accent" Color="#0067D6"/>
@@ -14,6 +15,9 @@
     <SolidColorBrush x:Key="Muted" Color="#5B616B"/>
     <SolidColorBrush x:Key="Warning" Color="#FFF4C2"/>
     <SolidColorBrush x:Key="Connected" Color="#0E8A16"/>
+
+    <!-- The lines above the status and above a one-line message box meet. -->
+    <sys:Double x:Key="FooterHeight">60</sys:Double>
 
     <Style TargetType="Button">
       <Setter Property="Padding" Value="14,6"/>
