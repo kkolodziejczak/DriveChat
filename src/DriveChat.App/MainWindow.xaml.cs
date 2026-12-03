@@ -13,7 +13,7 @@ public partial class MainWindow : Window
 {
     /// <summary>What the window knows about one chat. A problem keeps what was read before.</summary>
     private sealed record ChatView(
-        ChatPlace Place, string Title, string? Problem, string? MyHandle, bool IsHandleTaken, IReadOnlyList<string> Channels,
+        ChatPlace Place, string Title, string? Problem, string? MyHandle, bool IsNameTaken, IReadOnlyList<string> Channels,
         IReadOnlyList<Message> Messages, IReadOnlyList<Message> New, IReadOnlyList<Person> Waiting, int Unreadable)
     {
         public bool IsReady => MyHandle is not null;
@@ -70,7 +70,7 @@ public partial class MainWindow : Window
         try
         {
             chat.AskToJoin();
-            if (chat.Me() is not { } me) return new ChatView(chat.Place, chat.Title, null, null, chat.IsMyHandleTaken(), [], [], [], [], chat.Unreadable);
+            if (chat.Me() is not { } me) return new ChatView(chat.Place, chat.Title, null, null, chat.IsMyNameTaken(), [], [], [], [], chat.Unreadable);
             if (seenChannel is not null && chat.HasChannel(seenChannel))
                 chat.MarkRead(Via.Human, chat.ReadNew(Via.Human, seenChannel).Select(m => m.Id).ToList());
             return new ChatView(chat.Place, chat.Title, null, me.Handle, false, chat.Channels(), chat.Read(), chat.ReadNew(Via.Human), chat.Waiting(), chat.Unreadable);
@@ -166,8 +166,8 @@ public partial class MainWindow : Window
         var waiting = OpenChat is { IsReady: false, Problem: null };
         WaitingView.Visibility = waiting ? Visibility.Visible : Visibility.Collapsed;
         ChatContent.Visibility = OpenChat is { IsReady: true } ? Visibility.Visible : Visibility.Collapsed;
-        if (waiting) WaitingText.Text = OpenChat!.IsHandleTaken
-            ? $"Your handle @{settings.Handle} is already used in {OpenChat.Title}. Choose another one in Settings, or approve this PC on your other one."
+        if (waiting) WaitingText.Text = OpenChat!.IsNameTaken
+            ? $"{settings.Name} is already used in {OpenChat.Title}. Choose another name in Settings."
             : $"Someone in {OpenChat.Title} needs to approve you.";
 
         var channel = open?.Channel;
@@ -203,9 +203,7 @@ public partial class MainWindow : Window
         JoinBar.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
         if (next is null) return;
         var chat = next.Chat == open?.Chat ? "" : $" {shown.First(v => v.Place == next.Chat).Title}";
-        JoinText.Text = shown.First(v => v.Place == next.Chat).MyHandle == next.Person.Handle
-            ? $"{next.Person.Name} wants to join{chat} as you (@{next.Person.Handle}). Approve only your own other PC."
-            : $"{next.Person.Name} (@{next.Person.Handle}) wants to join{chat}.";
+        JoinText.Text = $"{next.Person.Name} wants to join{chat}.";
     }
 
     private void ShowJoinProblem(string problem)

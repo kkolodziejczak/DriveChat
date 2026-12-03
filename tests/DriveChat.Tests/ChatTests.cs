@@ -31,7 +31,9 @@ public sealed partial class ChatTests : IDisposable
         UsePc(pc ?? handle);
         Directory.CreateDirectory(folder ?? Shared);
         using var key = KeyOf(pc ?? handle);
-        var settings = Settings.Create(handle.ToUpperInvariant(), handle).WithChat(folder ?? Shared, key, startNew: founder is null).Settings;
+        var settings = Settings.Create(handle.ToUpperInvariant());
+        // Someone who forges needs no permission from DriveChat to use a name.
+        settings = founder is null ? settings.WithChat(folder ?? Shared, key, startNew: true).Settings : settings with { Chats = [new ChatPlace(folder ?? Shared, new SharedFolder(folder ?? Shared).FindTeam()!)] };
         var chat = new Chat(settings, settings.Chats[0], KeyOf(pc ?? handle));
         opened.Add(chat);
         founder ??= chat;
@@ -413,17 +415,70 @@ public sealed partial class ChatTests : IDisposable
     }
 
     [Fact]
-    public void Person_approves_their_own_second_pc_and_works_from_both()
+    public void Name_belongs_to_one_key_even_for_its_own_holder()
     {
         var anna = Pc("anna");
         var ben = Pc("ben");
-        var laptop = Stranger("ben", pc: "ben-laptop");
-        Assert.True(laptop.IsMyHandleTaken());
-        ben.Approve(RequestOf(ben, "ben"));
-        var id = ben.Send(Via.Human, "general", "from the desktop").Id;
-        laptop.Edit(Via.Human, id, "from the laptop");
-        Assert.Equal("from the laptop", Assert.Single(anna.Read("general")).Text);
-        Assert.Empty(laptop.ReadNew(Via.Human));
+        var other = Stranger("BEN", pc: "other");
+        Assert.True(other.IsMyNameTaken());
+        Assert.Contains("already used", Assert.Throws<ChatException>(() => ben.Approve(RequestOf(ben, "ben"))).Message);
+        ForgeAs("ben", new Approval { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, RequestId = RequestOf(ben, "ben") });
+        Assert.Null(other.Me());
+        Assert.Null(Stranger("cara", pc: "cara-pc").Me()); // control: waits only for approval
+        anna.Approve(RequestOf(anna, "cara"));
+        Assert.Contains(anna.People(), p => p.Handle == "cara" && p.IsApproved);
+    }
+
+    [Fact]
+    public void Joining_under_a_taken_name_is_refused_and_leaves_no_request()
+    {
+        var anna = Pc("anna");
+        UsePc("other");
+        using var key = KeyOf("other");
+        Assert.Single(Settings.Create("Zed").WithChat(Shared, key, startNew: true).Settings.Chats); // control
+        Assert.Contains("already in this chat", Assert.Throws<ChatException>(() => Settings.Create("Anna").WithChat(Shared, key, startNew: true)).Message);
+        Assert.Empty(anna.Waiting());
+        using var own = KeyOf("anna"); // the same key, for example after a reinstall
+        Assert.Single(Settings.Create("Anna").WithChat(Shared, own, startNew: true).Settings.Chats);
+    }
+
+    [Fact]
+    public void Changing_to_a_taken_name_is_refused()
+    {
+        var anna = Pc("anna");
+        UsePc("other");
+        try
+        {
+            Settings.Create("Zed", [anna.Place]).RequireFreeName(); // control
+            Assert.Throws<ChatException>(() => Settings.Create("Anna", [anna.Place]).RequireFreeName());
+            Directory.Move(Shared, Shared + "-gone");
+            Settings.Create("Anna", [anna.Place]).RequireFreeName(); // cannot be checked now
+        }
+        finally { DeleteKeyOfHome(); }
+    }
+
+    [Fact]
+    public void Check_says_what_joining_would_do_and_writes_nothing_to_the_folder()
+    {
+        Pc("anna");
+        var empty = Directory.CreateDirectory(Path.Combine(root, "empty")).FullName;
+        var photos = Directory.CreateDirectory(Path.Combine(root, "photos")).FullName;
+        File.WriteAllText(Path.Combine(photos, "a.jpg"), "");
+        UsePc("other");
+        try
+        {
+            var before = Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories);
+            Assert.Equal(new JoinCheck(null, null, "Joins the chat shared"), Settings.Check("Zed", Shared + "\\"));
+            Assert.Equal(new JoinCheck(null, null, "Starts a new chat here"), Settings.Check("Zed", empty));
+            Assert.Contains("other files", Settings.Check("Zed", photos).FolderProblem);
+            Assert.Contains("not found", Settings.Check("Zed", Path.Combine(root, "gone")).FolderProblem);
+            Assert.Contains("full path", Settings.Check("Zed", "shared").FolderProblem);
+            Assert.Contains("No spaces", Settings.Check("Zed Nowak", Shared).NameProblem);
+            Assert.Equal(before, Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories));
+            Assert.Contains("already in this chat", Settings.Check("ANNA", Shared).NameProblem);
+            Assert.Null(Settings.Check("Anna", empty).NameProblem); // taken only in the other chat
+        }
+        finally { DeleteKeyOfHome(); }
     }
 
     [Fact]
@@ -432,7 +487,7 @@ public sealed partial class ChatTests : IDisposable
         var anna = Pc("anna");
         Stranger("zed");
         var shown = RequestOf(anna, "zed");
-        ForgeAs("zed", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Handle = "boss", Name = "Boss" });
+        ForgeAs("zed", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Name = "boss" });
         Assert.Throws<ChatException>(() => anna.Approve(shown));
         Assert.DoesNotContain(anna.People(), p => p.IsApproved && p.Handle != "anna");
     }
@@ -475,14 +530,14 @@ public sealed partial class ChatTests : IDisposable
     {
         using var key = KeyOf("anna");
         var gone = Path.Combine(root, "gone");
-        Assert.Contains("not found", Assert.Throws<ChatException>(() => Settings.Create("Anna", "anna").WithChat(gone, key, startNew: true)).Message);
+        Assert.Contains("not found", Assert.Throws<ChatException>(() => Settings.Create("Anna").WithChat(gone, key, startNew: true)).Message);
     }
 
     [Fact]
     public void Programs_can_save_settings_at_once()
     {
         UsePc("anna");
-        var settings = Settings.Create("Anna", "anna");
+        var settings = Settings.Create("Anna");
         Parallel.For(0, 40, new ParallelOptions { MaxDegreeOfParallelism = 8 }, _ => settings.Save());
         Assert.Equal("anna", Settings.Load()!.Handle);
         Assert.Single(Directory.GetFiles(Settings.Home));
@@ -492,7 +547,7 @@ public sealed partial class ChatTests : IDisposable
     public void Same_request_written_twice_is_one_request()
     {
         var anna = Pc("anna");
-        var request = new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Handle = "zed", Name = "Zed" };
+        var request = new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Name = "zed" };
         ForgeAs("zed", request);
         ForgeAs("zed", request);
         Assert.Single(anna.Waiting());
@@ -515,7 +570,7 @@ public sealed partial class ChatTests : IDisposable
         Directory.CreateDirectory(Shared);
         File.WriteAllText(Path.Combine(Shared, "report.docx"), "mine");
         using var key = KeyOf("anna");
-        Assert.Throws<ChatException>(() => Settings.Create("Anna", "anna").WithChat(Shared, key, startNew: true));
+        Assert.Throws<ChatException>(() => Settings.Create("Anna").WithChat(Shared, key, startNew: true));
         Assert.Single(Directory.GetFileSystemEntries(Shared));
     }
 
@@ -525,7 +580,7 @@ public sealed partial class ChatTests : IDisposable
         UsePc("anna");
         Directory.CreateDirectory(Shared);
         using var key = KeyOf("anna");
-        var settings = Settings.Create("Anna", "anna");
+        var settings = Settings.Create("Anna");
         Assert.Throws<ChatException>(() => settings.WithChat(Shared, key, startNew: false));
         Assert.Empty(Directory.GetFileSystemEntries(Shared));
         Assert.Single(settings.WithChat(Shared, key, startNew: true).Settings.Chats);
@@ -550,7 +605,7 @@ public sealed partial class ChatTests : IDisposable
         Directory.Move(Shared, moved);
         UsePc("ben");
         using var key = KeyOf("ben");
-        var settings = Settings.Create("Ben", "ben", [ben.Place]).WithChat(moved, key, startNew: false).Settings;
+        var settings = Settings.Create("Ben", [ben.Place]).WithChat(moved, key, startNew: false).Settings;
         using var again = new Chat(settings, Assert.Single(settings.Chats), KeyOf("ben"));
         Assert.Single(again.Read());
         Assert.Empty(again.ReadNew(Via.Agent));
@@ -562,7 +617,7 @@ public sealed partial class ChatTests : IDisposable
         Pc("anna");
         File.Delete(Path.Combine(Shared, "trust", "team.txt"));
         using var key = KeyOf("ben");
-        Assert.Contains("downloading", Assert.Throws<ChatException>(() => Settings.Create("Ben", "ben").WithChat(Shared, key, startNew: true)).Message);
+        Assert.Contains("downloading", Assert.Throws<ChatException>(() => Settings.Create("Ben").WithChat(Shared, key, startNew: true)).Message);
     }
 
     [Fact]
@@ -578,7 +633,7 @@ public sealed partial class ChatTests : IDisposable
     private ChatList TwoChats(out Settings settings)
     {
         UsePc("anna");
-        settings = Settings.Create("Anna", "anna");
+        settings = Settings.Create("Anna");
         foreach (var name in new[] { "team", "private" })
         {
             var folder = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
@@ -646,11 +701,16 @@ public sealed partial class ChatTests : IDisposable
     [Theory]
     [InlineData("Anna\nZed Nowak (@zed)")]
     [InlineData("Anna\u202Edez")]
-    public void Disguised_names_are_refused(string name)
+    [InlineData("Zed Nowak")]
+    [InlineData("\u212Arzysztof")] // the Kelvin sign becomes a plain k in lowercase
+    [InlineData("Con")]
+    [InlineData("-zed")]
+    [InlineData("a23456789012345678901234567890123456789012")]
+    public void Names_that_are_disguised_or_cannot_be_mentioned_are_refused(string name)
     {
         var anna = Pc("anna");
-        Assert.Throws<ChatException>(() => Settings.Create(name, "zed"));
-        ForgeAs("zed", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Handle = "zed", Name = name });
+        Assert.Throws<ChatException>(() => Settings.Create(name));
+        ForgeAs("zed", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Name = name });
         Assert.Empty(anna.Waiting());
     }
 
@@ -694,7 +754,7 @@ public sealed partial class ChatTests : IDisposable
         Directory.CreateDirectory(Shared);
         try
         {
-            await Cli("setup --name Anna --handle anna");
+            await Cli("setup --name Anna");
             Assert.Contains("No chat is added yet", (await Assert.ThrowsAsync<ChatException>(() => Cli("people"))).Message);
             await Assert.ThrowsAsync<ChatException>(() => Cli("read --chat x"));
             Assert.Contains("empty", (await Assert.ThrowsAsync<ChatException>(() => Cli($"add-chat {Shared}"))).Message);

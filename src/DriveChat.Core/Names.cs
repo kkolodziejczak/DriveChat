@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -6,16 +5,21 @@ using Microsoft.Data.Sqlite;
 
 namespace DriveChat.Core;
 
-/// <summary>Channel names and handles share one safe format, because both become file names.</summary>
+/// <summary>Channel names and handles share one safe format. A handle is a person's name in lowercase.</summary>
 public static partial class Names
 {
     public static bool IsValid(string name) => Format().IsMatch(name) && !ReservedByWindows().IsMatch(name);
 
-    /// <summary>No line breaks, control or text-direction characters, which could disguise who asks to join.</summary>
-    public static bool IsPlainText(string text) => text.EnumerateRunes().All(r => Rune.GetUnicodeCategory(r) is not
-        (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator));
+    public static string HandleOf(string personName) => personName.ToLowerInvariant();
 
-    public static bool IsPersonName(string text) => !string.IsNullOrWhiteSpace(text) && text.Length <= 80 && IsPlainText(text);
+    /// <summary>Why this cannot be a person's name, or null when it can.</summary>
+    public static string? ProblemWithPersonName(string name) =>
+        Ascii.IsValid(name) && IsValid(HandleOf(name)) ? null
+        : name.Length == 0 ? "Enter your name."
+        : name.Length > 40 ? "Use up to 40 characters."
+        : ReservedByWindows().IsMatch(HandleOf(name)) ? "Windows reserves this name. Choose another one."
+        : name[0] == '-' ? "Start with a letter or number."
+        : "No spaces. Use letters, numbers and dashes.";
 
     public static string Require(string name, string what) => IsValid(name)
         ? name

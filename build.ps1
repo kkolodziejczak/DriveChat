@@ -4,10 +4,9 @@ function Invoke-DotNet { dotnet @args; if ($LASTEXITCODE -ne 0) { throw "dotnet 
 
 Invoke-DotNet test tests/DriveChat.Tests -c Release --nologo -v q
 if (Test-Path dist) { Remove-Item dist -Recurse -Force }
-# Separate folders: the two programs differ only in case, DriveChat.exe and drivechat.exe.
-foreach ($part in 'App', 'Cli') {
-    Invoke-DotNet publish "src/DriveChat.$part" -c Release -r win-x64 --self-contained -o "dist/$part" --nologo -v q `
+# The window at the top; the command in its own folder, because the two names differ only in case.
+foreach ($part in @{ App = 'dist' }, @{ Cli = 'dist/Cli' }) {
+    Invoke-DotNet publish "src/DriveChat.$($part.Keys)" -c Release -r win-x64 --self-contained -o "$($part.Values)" --nologo -v q `
         -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none
 }
-Copy-Item install/* dist
 Copy-Item skill, README.md dist -Recurse

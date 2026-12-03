@@ -45,19 +45,19 @@ public sealed class Chat : IDisposable
         {
             if (Me() is not null) return;
             var asked = statements.Where(s => s.KeyId == key.Id).Select(s => s.Content).OfType<JoinRequest>().OrderBy(r => r.At).LastOrDefault();
-            if (asked is not null && asked.Handle == settings.Handle && asked.Name == settings.Name) return;
+            if (asked?.Name == settings.Name) return;
             folder.KeepOnThisDevice();
             // The latest request counts, so this one must be later even after the PC's clock was set back.
             var now = DateTimeOffset.UtcNow;
             var at = asked is not null && asked.At >= now ? asked.At.AddTicks(1) : now;
-            Publish(new JoinRequest { Team = Place.Team, At = at, Handle = settings.Handle, Name = settings.Name });
+            Publish(new JoinRequest { Team = Place.Team, At = at, Name = settings.Name });
         }
     }
 
-    /// <summary>True when someone else here already has this PC's handle, so only their other PC could approve it.</summary>
-    public bool IsMyHandleTaken()
+    /// <summary>True when someone else here already has this person's name, so nobody can approve it.</summary>
+    public bool IsMyNameTaken()
     {
-        lock (gate) return CurrentTrust().People.Any(p => p.IsApproved && p.Handle == settings.Handle && p.KeyId != key.Id);
+        lock (gate) return CurrentTrust().IsTakenFor(key.Id, settings.Handle);
     }
 
     public IReadOnlyList<Person> People()
@@ -80,17 +80,16 @@ public sealed class Chat : IDisposable
         }
     }
 
-    /// <summary>Takes the request the person looked at, so a changed name or handle cannot slip in between.</summary>
+    /// <summary>Takes the request the person looked at, so a changed name cannot slip in between.</summary>
     public void Approve(Guid requestId)
     {
         lock (gate)
         {
-            var me = RequireMe();
+            RequireMe();
             var trust = CurrentTrust();
             var person = trust.People.FirstOrDefault(p => p.RequestId == requestId) ?? throw new ChatException("This request was replaced by a newer one.");
             if (person.IsApproved) return;
-            if (!trust.IsHandleFreeFor(person.Handle, me.Handle))
-                throw new ChatException($"@{person.Handle} is already used here. Ask them to choose another handle. For a second PC, they approve it on their first one.");
+            if (trust.IsTaken(person.Handle)) throw new ChatException($"{person.Name} is already used here. Ask them to choose another name.");
             Publish(new Approval { Team = Place.Team, At = DateTimeOffset.UtcNow, RequestId = requestId });
         }
     }

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using DriveChat.Core;
@@ -9,6 +10,7 @@ namespace DriveChat.App;
 public partial class WelcomeDialog : Window
 {
     private Settings? saved;
+    private int changes;
 
     private WelcomeDialog()
     {
@@ -31,11 +33,38 @@ public partial class WelcomeDialog : Window
         if (picker.ShowDialog(this) == true) Folder.Text = picker.FolderName;
     }
 
+    /// <summary>Checks in the background, because a folder can be slow to open. Only the latest check counts.</summary>
+    private async void Changed(object sender, TextChangedEventArgs e)
+    {
+        var change = ++changes;
+        var (name, folder) = (PersonName.Text.Trim(), Folder.Text.Trim());
+        ContinueButton.IsEnabled = false;
+        Problem.Text = "";
+        Show(PersonName, NameLine, name.Length == 0 ? null : Names.ProblemWithPersonName(name), $"Others mention you as @{Names.HandleOf(name)}");
+        Show(Folder, FolderLine, null, "");
+        if (folder.Length == 0) return;
+
+        await Task.Delay(300);
+        if (change != changes) return;
+        var check = await Task.Run(() => Settings.Check(name, folder));
+        if (change != changes) return;
+        Show(PersonName, NameLine, name.Length == 0 ? null : check.NameProblem, $"Others mention you as @{Names.HandleOf(name)}");
+        Show(Folder, FolderLine, check.FolderProblem, check.Outcome ?? "");
+        ContinueButton.IsEnabled = check.CanContinue;
+
+        void Show(TextBox box, TextBlock line, string? problem, string otherwise)
+        {
+            line.Text = problem ?? (box.Text.Trim().Length == 0 ? "" : otherwise);
+            line.SetResourceReference(TextBlock.ForegroundProperty, problem is null ? "Muted" : "Danger");
+            box.SetResourceReference(Control.BorderBrushProperty, problem is null ? "InputLine" : "Danger");
+        }
+    }
+
     private void Continue_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            var settings = Settings.Create(PersonName.Text, Handle.Text, Settings.Load()?.Chats); // the command line may have added chats meanwhile
+            var settings = Settings.Create(PersonName.Text.Trim(), Settings.Load()?.Chats); // the command line may have added chats meanwhile
             using var key = Settings.OpenKey();
             saved = settings.WithChat(Folder.Text.Trim(), key, startNew: true).Settings;
             saved.Save();

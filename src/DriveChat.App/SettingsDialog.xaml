@@ -6,13 +6,10 @@
   <StackPanel Margin="20">
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-      <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
       <Label Content="Your name" Target="{Binding ElementName=PersonName}" Padding="0,0,20,12" VerticalAlignment="Center"/>
-      <TextBox x:Name="PersonName" Grid.Column="1" MaxLength="80" Margin="0,0,0,12"/>
-      <Label Grid.Row="1" Content="Your handle" Target="{Binding ElementName=Handle}" Padding="0,0,20,12" VerticalAlignment="Center"/>
-      <TextBox x:Name="Handle" Grid.Row="1" Grid.Column="1" MaxLength="40" Margin="0,0,0,12" ToolTip="Others mention you as @handle"/>
+      <TextBox x:Name="PersonName" Grid.Column="1" MaxLength="40" Margin="0,0,0,12"/>
     </Grid>
-    <TextBlock Text="Chats where you are approved keep your old name and handle." Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+    <TextBlock Text="Chats where you are approved keep your old name." Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
     <ItemsControl x:Name="ChatLines" Margin="0,16,0,0" Focusable="False">
       <ItemsControl.ItemTemplate>
         <DataTemplate>

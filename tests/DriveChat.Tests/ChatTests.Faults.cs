@@ -46,7 +46,7 @@ public sealed partial class ChatTests
     {
         var anna = Pc("anna");
         Pc("cara");
-        var later = Signed("fake-ben", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Handle = "ben", Name = "Ben" });
+        var later = Signed("fake-ben", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Name = "ben" });
         new SharedFolder(Shared).WriteTrust(Signed("cara", new Approval { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, RequestId = later.Id }));
         anna.Read();
         var ben = Pc("ben");
@@ -173,8 +173,8 @@ public sealed partial class ChatTests
     public void Request_with_a_blank_name_is_refused()
     {
         var anna = Pc("anna");
-        Assert.Throws<ChatException>(() => Settings.Create("   ", "zed")); // control: not allowed in the program
-        new SharedFolder(Shared).WriteTrust(Signed("zed", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Handle = "zed", Name = "   " }));
+        Assert.Throws<ChatException>(() => Settings.Create("   ")); // control: not allowed in the program
+        new SharedFolder(Shared).WriteTrust(Signed("zed", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Name = "   " }));
         Assert.Empty(anna.Waiting());
     }
 
@@ -230,7 +230,7 @@ public sealed partial class ChatTests
     private Settings ChatsIn(params string[] folders)
     {
         UsePc("anna");
-        var settings = Settings.Create("Anna", "anna");
+        var settings = Settings.Create("Anna");
         foreach (var folder in folders)
         {
             using var key = KeyOf("anna");
@@ -333,7 +333,7 @@ public sealed partial class ChatTests
     public void Request_after_the_clock_was_set_back_is_made_once()
     {
         var anna = Pc("anna");
-        new SharedFolder(Shared).WriteTrust(Signed("zed", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow.AddYears(1), Handle = "old", Name = "Old" }));
+        new SharedFolder(Shared).WriteTrust(Signed("zed", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow.AddYears(1), Name = "old" }));
         var zed = Stranger("zed");
         var files = Directory.GetFiles(Trusts).Length;
         zed.AskToJoin();
@@ -384,7 +384,7 @@ public sealed partial class ChatTests
             command.CommandText = "UPDATE files SET json = '{damaged'";
             Assert.NotEqual(0, command.ExecuteNonQuery());
         }
-        using var chat = new Chat(Settings.Create("Anna", "anna", [place]), place, KeyOf("anna"));
+        using var chat = new Chat(Settings.Create("Anna", [place]), place, KeyOf("anna"));
         Assert.Contains("damaged", Assert.Throws<ChatException>(() => chat.Me()).Message);
         File.Delete(path);
         Assert.Equal("anna", chat.Me()?.Handle); // and the chat recovers from the shared folder
@@ -408,9 +408,9 @@ public sealed partial class ChatTests
         UsePc("anna");
         Directory.CreateDirectory(Settings.Home);
         var path = Path.Combine(Settings.Home, "settings.json");
-        File.WriteAllText(path, "{\"Name\":\"Anna\",\"Handle\":\"anna\",\"Chats\":[]}");
+        File.WriteAllText(path, "{\"Name\":\"Anna\",\"Chats\":[]}");
         Assert.Empty(Settings.Load()!.Chats);
-        File.WriteAllText(path, $"{{\"Name\":\"Anna\",\"Handle\":\"anna\",\"Chats\":[{chat}]}}");
+        File.WriteAllText(path, $"{{\"Name\":\"Anna\",\"Chats\":[{chat}]}}");
         Assert.Contains("damaged", Assert.Throws<ChatException>(() => Settings.Load()).Message);
     }
 
@@ -430,7 +430,7 @@ public sealed partial class ChatTests
         Directory.CreateDirectory(Shared);
         try
         {
-            await Commands.Run(["setup", "--name", "Anna", "--handle", "anna"], TextReader.Null);
+            await Commands.Run(["setup", "--name", "Anna"], TextReader.Null);
             Assert.Contains("ready", await Commands.Run(["add-chat", Shared, "--new"], TextReader.Null)); // control
             foreach (var d in Directory.GetDirectories(Shared)) Directory.Delete(d, true);
             var problem = await Record.ExceptionAsync(() => Commands.Run(["add-chat", Shared, "--new"], TextReader.Null));
@@ -445,77 +445,10 @@ public sealed partial class ChatTests
         UsePc("anna");
         try
         {
-            await Commands.Run(["setup", "--name", "Anna", "--handle", "anna"], TextReader.Null);
+            await Commands.Run(["setup", "--name", "Anna"], TextReader.Null);
             await Assert.ThrowsAsync<ChatException>(() => Commands.Run(["add-chat", Path.Combine(root, "gone")], TextReader.Null)); // control
             await Assert.ThrowsAsync<ChatException>(() => Commands.Run(["add-chat", ""], TextReader.Null));
         }
         finally { DeleteKeyOfHome(); }
-    }
-
-    // Installer
-
-    [Fact]
-    public async Task Failed_update_keeps_the_installed_program()
-    {
-        var repository = new DirectoryInfo(AppContext.BaseDirectory);
-        while (repository is not null && !File.Exists(Path.Combine(repository.FullName, "install", "install.ps1")))
-            repository = repository.Parent;
-        Assert.NotNull(repository);
-        var source = Path.Combine(root, "distribution");
-        var target = Path.Combine(root, "installed");
-        Directory.CreateDirectory(Path.Combine(source, "App"));
-        Directory.CreateDirectory(Path.Combine(source, "Cli"));
-        Directory.CreateDirectory(Path.Combine(target, "App"));
-        var oldExe = Path.Combine(target, "App", "DriveChat.exe");
-        File.WriteAllText(oldExe, "working old version");
-        var newExe = Path.Combine(source, "App", "DriveChat.exe");
-        File.WriteAllText(newExe, "new version");
-        File.WriteAllText(Path.Combine(source, "Cli", "drivechat.exe"), "new cli");
-        Assert.Equal("working old version", File.ReadAllText(oldExe));
-        var scriptPath = Path.Combine(root, "isolated-update.ps1");
-        // Parse only the binary-update region, between distribution validation and shortcut creation.
-        // All variable bindings point into this test's temporary directory. No installer-wide execution.
-        File.WriteAllText(scriptPath, """
-            param($Installer, $Source, $Destination)
-            $ErrorActionPreference = 'Stop'
-            $target = [IO.Path]::GetFullPath($Destination)
-            $distribution = [IO.Path]::GetFullPath($Source)
-            $errors = $null; $tokens = $null
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile($Installer, [ref]$tokens, [ref]$errors)
-            if ($errors.Count) { throw 'Parse failed' }
-            $statements = @($ast.EndBlock.Statements)
-            $first = -1; $last = -1
-            for ($i = 0; $i -lt $statements.Count; $i++) {
-                if ($statements[$i].Extent.Text.StartsWith('if (-not $Uninstall -and')) { $first = $i + 1 }
-                if ($statements[$i].Extent.Text.StartsWith('foreach ($link in $links)')) { $last = $i - 1; break }
-            }
-            if ($first -lt 0 -or $last -lt $first) { throw 'Update region not found' }
-            $Uninstall = $false
-            foreach ($piece in $statements[$first..$last]) { . ([scriptblock]::Create($piece.Extent.Text.Replace('$PSScriptRoot', '$distribution'))) }
-            """ );
-        using (new FileStream(newExe, FileMode.Open, FileAccess.Read, FileShare.None))
-        {
-            var (code, problems) = await Update();
-            Assert.NotEqual(0, code);
-            Assert.Contains("IOException", problems.ReplaceLineEndings("")); // control: the lock is what fails
-        }
-        Assert.Equal("working old version", File.ReadAllText(oldExe));
-
-        Directory.Move(target, target + ".old"); // as if an update had been cut off here
-        Assert.Equal((0, ""), await Update());
-        Assert.Equal("new version", File.ReadAllText(oldExe));
-        Assert.False(Directory.Exists(target + ".new") || Directory.Exists(target + ".old"));
-
-        async Task<(int Code, string Problems)> Update()
-        {
-            var start = new System.Diagnostics.ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
-            foreach (var argument in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath,
-                         Path.Combine(repository.FullName, "install", "install.ps1"), source, target })
-                start.ArgumentList.Add(argument);
-            using var process = System.Diagnostics.Process.Start(start)!;
-            var problems = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(30_000)) process.Kill(entireProcessTree: true);
-            return (process.ExitCode, await problems);
-        }
     }
 }

@@ -6,7 +6,7 @@ namespace DriveChat.Cli;
 public static class Commands
 {
     public const string Help = """
-        drivechat setup --name <name> --handle <handle>
+        drivechat setup --name <name>
         drivechat add-chat <folder> [--new]                       (joins the chat in the folder; --new starts one in an empty folder)
         drivechat remove-chat <chat>                              (only from this PC; the shared folder stays)
         drivechat chats                                           (status and channels of every chat)
@@ -36,9 +36,10 @@ public static class Commands
         {
             case "setup":
             {
-                var (name, handle) = (line.Required("--name"), line.Required("--handle"));
+                var name = line.Required("--name");
                 line.RequireNothingElse(0);
-                var settings = Settings.Create(name, handle, Settings.Load()?.Chats);
+                var settings = Settings.Create(name, Settings.Load()?.Chats);
+                settings.RequireFreeName();
                 settings.Save();
                 return Json.Of(settings);
             }
@@ -112,7 +113,7 @@ public static class Commands
     public static ChatList OpenChats() => new(LoadSettings());
 
     private static Settings LoadSettings() => Settings.Load()
-        ?? throw new ChatException("DriveChat is not set up. Open the DriveChat window, or run: drivechat setup --name <name> --handle <handle>");
+        ?? throw new ChatException("DriveChat is not set up. Open the DriveChat window, or run: drivechat setup --name <name>");
 
     private static ChatSummary AddChat(string folder, bool startNew)
     {

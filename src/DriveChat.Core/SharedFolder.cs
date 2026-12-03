@@ -101,13 +101,17 @@ public sealed class SharedFolder(string root)
         WholeFile.Create(Path.Combine(directory, $"{file.Id}.json"), file.ToJson());
     }
 
+    /// <summary>Who is in the chat, for a PC that has not joined yet.</summary>
+    public Trust ReadTrust(string team) => new(team, ReadUnknown(new HashSet<Guid>(), team, onlyTrust: true).Files
+        .Select(f => new SignedStatement(f.Id, f.KeyId, Statement.Parse(f.Payload)!)));
+
     /// <summary>Reads files not known yet. Conflict copies are skipped, because their names are not plain ids.</summary>
-    public ScanResult ReadUnknown(IReadOnlySet<Guid> known, string team)
+    public ScanResult ReadUnknown(IReadOnlySet<Guid> known, string team, bool onlyTrust = false)
     {
         RequireTeam(team);
         var locked = 0;
         var trust = Unknown(trustRoot).ToList();
-        var events = Channels().SelectMany(c => Unknown(Path.Combine(channelsRoot, c))).ToList();
+        var events = onlyTrust ? [] : Channels().SelectMany(c => Unknown(Path.Combine(channelsRoot, c))).ToList();
 
         // Opening a file is slow under OneDrive and virus scanners, so a first read of long history needs parallel reads.
         var files = trust.Select(f => (f.Id, f.Path, IsTrust: true)).Concat(events.Select(f => (f.Id, f.Path, IsTrust: false)))

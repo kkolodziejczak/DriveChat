@@ -88,9 +88,9 @@ public sealed partial class ChatTests
         (two with { Chats = [two.Chats[0]] }).Save();
         var dialog = Activator.CreateInstance(typeof(SettingsDialog), Private, null, [Settings.Load()!], null)!;
         two.Save(); // drivechat add-chat, while the dialog is open
-        Field<TextBox>(dialog, "PersonName").Text = "Anna B";
+        Field<TextBox>(dialog, "PersonName").Text = "Anna-B";
         Call(dialog, "Save_Click", null, null);
-        Assert.Equal("Anna B", Settings.Load()!.Name); // control: it saved
+        Assert.Equal("Anna-B", Settings.Load()!.Name); // control: it saved
         Assert.Equal(two.Chats, Settings.Load()!.Chats);
     });
 
@@ -102,11 +102,10 @@ public sealed partial class ChatTests
         {
             var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
             two.Save(); // drivechat setup and add-chat, while the dialog is open
-            Field<TextBox>(dialog, "PersonName").Text = "Anna B";
-            Field<TextBox>(dialog, "Handle").Text = "anna";
+            Field<TextBox>(dialog, "PersonName").Text = "Anna-B";
             Field<TextBox>(dialog, "Folder").Text = two.Chats[1].Folder;
             Call(dialog, "Continue_Click", null, null);
-            Assert.Equal("Anna B", Settings.Load()!.Name); // control: it saved
+            Assert.Equal("Anna-B", Settings.Load()!.Name); // control: it saved
             Assert.Equal(two.Chats, Settings.Load()!.Chats);
         }
         finally { DeleteKeyOfHome(); }
@@ -117,7 +116,7 @@ public sealed partial class ChatTests
     {
         var chat = Pc("anna");
         var old = chat.Send(Via.Human, "general", "old");
-        var settings = Settings.Create("Anna", "anna", [chat.Place]);
+        var settings = Settings.Create("Anna", [chat.Place]);
         var window = new MainWindow(settings);
         var list = new ChatList(settings, () => KeyOf("anna"));
         opened.Add(list);
@@ -143,7 +142,7 @@ public sealed partial class ChatTests
     [Fact]
     public Task Status_line_is_lower_than_the_message_box_and_keeps_long_text_inside() => OnUi(() =>
     {
-        var window = new MainWindow(Settings.Create("Anna", "anna", []));
+        var window = new MainWindow(Settings.Create("Anna", []));
         var content = (FrameworkElement)window.Content;
         var status = Field<TextBlock>(window, "StatusText");
         var footer = (Border)((DockPanel)status.Parent).Parent;
@@ -171,5 +170,49 @@ public sealed partial class ChatTests
 
         static IEnumerable<Image> Images(DependencyObject parent) => LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>()
             .SelectMany(c => c is Image image ? [image] : Images(c));
+    });
+
+    [Fact]
+    public Task Welcome_continues_only_with_a_free_name_and_a_usable_folder() => OnUi(async () =>
+    {
+        Pc("anna");
+        UsePc("other");
+        try
+        {
+            var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
+            var (name, folder) = (Field<TextBox>(dialog, "PersonName"), Field<TextBox>(dialog, "Folder"));
+            var (nameLine, folderLine) = (Field<TextBlock>(dialog, "NameLine"), Field<TextBlock>(dialog, "FolderLine"));
+            var button = Field<Button>(dialog, "ContinueButton");
+            Assert.False(button.IsEnabled);
+
+            folder.Text = Shared;
+            await Until(() => folderLine.Text == "Joins the chat shared");
+            Assert.False(button.IsEnabled); // no name yet
+            Assert.Equal("", nameLine.Text);
+
+            name.Text = "Zed";
+            await Until(() => button.IsEnabled);
+            Assert.Equal("Others mention you as @zed", nameLine.Text);
+
+            name.Text = "Zed Nowak";
+            Assert.False(button.IsEnabled); // at once, before the folder is checked again
+            Assert.Contains("No spaces", nameLine.Text);
+
+            name.Text = "Anna";
+            await Until(() => nameLine.Text.Contains("already in this chat"));
+            Assert.False(button.IsEnabled);
+
+            name.Text = "Zed";
+            folder.Text = Path.Combine(root, "gone");
+            await Until(() => folderLine.Text.Contains("not found"));
+            Assert.False(button.IsEnabled);
+        }
+        finally { DeleteKeyOfHome(); }
+
+        static async Task Until(Func<bool> condition)
+        {
+            for (var i = 0; !condition() && i < 500; i++) await Task.Delay(20);
+            Assert.True(condition());
+        }
     });
 }

@@ -18,7 +18,6 @@ public partial class SettingsDialog : Window
         InitializeComponent();
         settings = current;
         PersonName.Text = settings.Name;
-        Handle.Text = settings.Handle;
         ShowChats();
     }
 
@@ -45,8 +44,10 @@ public partial class SettingsDialog : Window
         {
             // From disk, because the command line may have added chats while this was open.
             var chats = (Settings.Load() ?? settings).Chats.Except(removed).ToList();
-            settings = Settings.Create(PersonName.Text, Handle.Text, chats);
-            settings.Save();
+            var changed = Settings.Create(PersonName.Text.Trim(), chats);
+            changed.RequireFreeName();
+            changed.Save();
+            settings = changed;
             DialogResult = true;
         }
         catch (Exception x) when (ChatException.IsShown(x)) { Problem.Text = x.Message; }

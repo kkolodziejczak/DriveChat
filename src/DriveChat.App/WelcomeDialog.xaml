@@ -10,20 +10,26 @@
     </DockPanel>
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-      <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-      <Label Content="Your name" Target="{Binding ElementName=PersonName}" Padding="0,0,20,12" VerticalAlignment="Center"/>
-      <TextBox x:Name="PersonName" Grid.Column="1" MaxLength="80" Margin="0,0,0,12"/>
-      <Label Grid.Row="1" Content="Your handle" Target="{Binding ElementName=Handle}" Padding="0,0,20,12" VerticalAlignment="Center"/>
-      <TextBox x:Name="Handle" Grid.Row="1" Grid.Column="1" MaxLength="40" Margin="0,0,0,12" ToolTip="Others mention you as @handle"/>
-      <Label Grid.Row="2" Content="Chat folder" Target="{Binding ElementName=Folder}" Padding="0,0,20,0" VerticalAlignment="Center"/>
+      <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto" MinHeight="26"/><RowDefinition/><RowDefinition Height="Auto" MinHeight="26"/></Grid.RowDefinitions>
+      <Label Target="{Binding ElementName=PersonName}" Padding="0,0,20,0" VerticalAlignment="Center">
+        <TextBlock>Your name <Run Text="*" Foreground="{StaticResource Danger}"/></TextBlock>
+      </Label>
+      <TextBox x:Name="PersonName" Grid.Column="1" MaxLength="40" TextChanged="Changed" AutomationProperties.Name="Your name, required"
+               AutomationProperties.HelpText="{Binding Text, ElementName=NameLine}"/>
+      <TextBlock x:Name="NameLine" Grid.Row="1" Grid.Column="1" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,6" AutomationProperties.LiveSetting="Polite"/>
+      <Label Grid.Row="2" Target="{Binding ElementName=Folder}" Padding="0,0,20,0" VerticalAlignment="Center">
+        <TextBlock>Chat folder <Run Text="*" Foreground="{StaticResource Danger}"/></TextBlock>
+      </Label>
       <DockPanel Grid.Row="2" Grid.Column="1">
         <Button DockPanel.Dock="Right" Content="Choose folder..." Margin="10,0,0,0" Click="Choose_Click"/>
-        <TextBox x:Name="Folder"/>
+        <TextBox x:Name="Folder" TextChanged="Changed" AutomationProperties.Name="Chat folder, required"
+                 AutomationProperties.HelpText="{Binding Text, ElementName=FolderLine}"/>
       </DockPanel>
+      <TextBlock x:Name="FolderLine" Grid.Row="3" Grid.Column="1" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,6" AutomationProperties.LiveSetting="Polite"/>
     </Grid>
-    <TextBlock x:Name="Problem" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Margin="0,12,0,0"
+    <TextBlock x:Name="Problem" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Margin="0,6,0,0"
                AutomationProperties.LiveSetting="Assertive"/>
-    <Button Content="Continue" Style="{StaticResource Primary}" MinWidth="110" IsDefault="True" HorizontalAlignment="Right" Margin="0,12,0,0"
-            Click="Continue_Click"/>
+    <Button x:Name="ContinueButton" Content="Continue" Style="{StaticResource Primary}" MinWidth="110" IsDefault="True" IsEnabled="False"
+            HorizontalAlignment="Right" Margin="0,6,0,0" Click="Continue_Click"/>
   </StackPanel>
 </Window>
