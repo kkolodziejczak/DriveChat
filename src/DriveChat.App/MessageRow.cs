@@ -1,11 +1,29 @@
+using System.ComponentModel;
 using System.Globalization;
 using DriveChat.Core;
 
 namespace DriveChat.App;
 
 /// <summary>One message as the list shows it.</summary>
-public sealed record MessageRow(Message Message, string? ReplyToName, bool IsMine, bool MentionsMe)
+public sealed record MessageRow(Message Message, string? ReplyToName, bool IsMine, bool MentionsMe) : INotifyPropertyChanged
 {
+    private bool isOpen;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>A long message shows all its lines.</summary>
+    public bool IsOpen
+    {
+        get => isOpen;
+        set
+        {
+            isOpen = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        }
+    }
+
+    public string OpenLabel => IsOpen ? "Show less" : "Show more";
+
     public string Time
     {
         get

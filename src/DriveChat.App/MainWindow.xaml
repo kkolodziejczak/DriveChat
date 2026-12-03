@@ -180,8 +180,12 @@
                           <TextBlock Text="{Binding ReplyLabel}" Foreground="{StaticResource Muted}" FontSize="12"
                                      Visibility="{Binding IsReply, Converter={StaticResource Visible}}"/>
                           <Border x:Name="Body" CornerRadius="4" HorizontalAlignment="Left">
-                            <TextBlock local:LinkedText.Text="{Binding Message.Text}" TextWrapping="Wrap"/>
+                            <local:ShortText x:Name="Short" IsOpen="{Binding IsOpen}">
+                              <TextBlock local:LinkedText.Text="{Binding Message.Text}" TextWrapping="Wrap"/>
+                            </local:ShortText>
                           </Border>
+                          <Button Style="{StaticResource Quiet}" Padding="0,4" HorizontalAlignment="Left" Content="{Binding OpenLabel}" Click="Open_Click"
+                                  Visibility="{Binding IsLong, ElementName=Short, Converter={StaticResource Visible}}"/>
                         </StackPanel>
                       </Border>
                     </StackPanel>

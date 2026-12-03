@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly SemaphoreSlim chatGate = new(1); // one chat operation at a time, and none while the folder changes
     private readonly Dictionary<Place, string> drafts = [];
+    private readonly HashSet<Guid> openMessages = [];
     private Settings settings;
     private ChatList? chats;
     private IReadOnlyList<ChatView> shown = [];
@@ -239,7 +240,10 @@ public partial class MainWindow : Window
         var names = messages.ToDictionary(m => m.Id, m => m.SenderName);
         var rows = messages
             .Where(m => m.Channel == open?.Channel && m.Text.Contains(Search.Text, StringComparison.CurrentCultureIgnoreCase))
-            .Select(m => new MessageRow(m, m.ReplyTo is { } id ? names.GetValueOrDefault(id) : null, m.Sender == me, m.Mentions(me)))
+            .Select(m => new MessageRow(m, m.ReplyTo is { } id ? names.GetValueOrDefault(id) : null, m.Sender == me, m.Mentions(me))
+            {
+                IsOpen = Search.Text.Length > 0 || openMessages.Contains(m.Id), // a found text must be visible
+            })
             .ToList();
         MessageList.ItemsSource = rows;
         Empty.Text = rows.Count > 0 ? "" : Search.Text.Length > 0 ? "No messages found" : open?.Channel is null ? "No channels yet" : "No messages yet";
@@ -350,6 +354,16 @@ public partial class MainWindow : Window
         if (next is Mode.Writing) return;
         Composer.Focus();
         Composer.CaretIndex = Composer.Text.Length;
+    }
+
+    private void Open_Click(object sender, RoutedEventArgs e)
+    {
+        var row = RowOf(sender);
+        row.IsOpen = !row.IsOpen;
+        if (row.IsOpen) openMessages.Add(row.Message.Id);
+        else openMessages.Remove(row.Message.Id);
+        MessageList.UpdateLayout();
+        if (!row.IsOpen) MessageList.ScrollIntoView(row); // its start may have been scrolled far away
     }
 
     private async void Delete_Click(object sender, RoutedEventArgs e)
