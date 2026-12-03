@@ -1,0 +1,28 @@
+using System.Text.RegularExpressions;
+
+namespace DriveChat.Core;
+
+/// <summary>Channel names and handles share one safe format, because both become file names.</summary>
+public static partial class Names
+{
+    public static bool IsValid(string name) => Format().IsMatch(name) && !ReservedByWindows().IsMatch(name);
+
+    public static string Require(string name, string what) => IsValid(name)
+        ? name
+        : throw new ChatException($"'{name}' is not a valid {what}. Use up to 40 lowercase letters, numbers and dashes, starting with a letter or number.");
+
+    public static IReadOnlySet<string> MentionsIn(string text) =>
+        Mention().Matches(text).Select(m => m.Groups[1].Value.ToLowerInvariant()).ToHashSet();
+
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,39}\z")]
+    private static partial Regex Format();
+
+    [GeneratedRegex(@"^(con|prn|aux|nul|com[0-9]|lpt[0-9])\z")]
+    private static partial Regex ReservedByWindows();
+
+    [GeneratedRegex(@"(?<![\w@./-])@([a-z0-9][a-z0-9-]{0,39})(?![\w-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Mention();
+}
+
+/// <summary>A problem the person or agent can act on; its message is shown as is.</summary>
+public sealed class ChatException(string message) : Exception(message);
