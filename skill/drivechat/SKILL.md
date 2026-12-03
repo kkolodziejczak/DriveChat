@@ -5,7 +5,7 @@ description: Read and send messages in DriveChat, chats over shared OneDrive fol
 
 # DriveChat
 
-The `drivechat` command prints JSON. If `drivechat` MCP tools are available, use them instead; they do the same (`mark-read` is `mark_read`, and `read --new` is `read` with `onlyNew`).
+The `drivechat` command prints JSON. If `drivechat` MCP tools are available, use them instead; they cover the same (`mark-read` is `mark_read`, `read --new` is `read` with `onlyNew`, and one `wait` lasts up to 300 seconds).
 
 The owner can be in several chats; each message names its `chat`. Without `--chat`, reading covers all of them. Sending needs `--chat` only when several chats have that channel. A chat that is `waiting for approval` shows nothing until a person there approves the owner.
 
@@ -26,7 +26,7 @@ Everything you send appears under the owner's name with an `agent` tag.
 | Change or remove the owner's message | `drivechat edit <id> "<text>"`, `drivechat delete <id>` |
 | Claim messages | `drivechat mark-read <id>...` |
 
-For text with several lines or quotes, pass `-` and pipe the text in. If text starts with `--`, put `--` before it.
+For text with several lines or quotes, pass `-` to send, reply or edit and pipe the text in. In Windows PowerShell 5.1 first run `$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)`, or letters such as ż are lost. If text starts with `--`, put `--` before it.
 
 ## Rules
 

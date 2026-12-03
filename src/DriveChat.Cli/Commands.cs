@@ -116,8 +116,8 @@ public static class Commands
 
     private static ChatSummary AddChat(string folder, bool startNew)
     {
-        using var key = IdentityKey.OfThisPc(Settings.KeyName);
-        var (settings, added) = LoadSettings().WithChat(folder, key, startNew);
+        using var key = Settings.OpenKey();
+        var (settings, added) = LoadSettings().WithChat(Path.GetFullPath(folder), key, startNew);
         settings.Save();
         using var chats = new ChatList(settings);
         chats.At(added).AskToJoin();

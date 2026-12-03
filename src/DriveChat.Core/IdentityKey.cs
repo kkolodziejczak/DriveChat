@@ -13,13 +13,18 @@ public sealed class IdentityKey(ECDsa key) : IDisposable
     /// <summary>The key of this PC and Windows user, kept in the security chip where there is one. It cannot be exported.</summary>
     public static IdentityKey OfThisPc(string name)
     {
-        var chip = new CngProvider("Microsoft Platform Crypto Provider");
-        foreach (var provider in new[] { chip, CngProvider.MicrosoftSoftwareKeyStorageProvider })
+        // The chip lets programs that start together create the key twice, so only one may look and create at a time.
+        using var oneAtATime = new Mutex(false, $@"Local\{name}");
+        try { oneAtATime.WaitOne(); }
+        catch (AbandonedMutexException) { } // the other program ended; the key is either there or not
+        try
         {
-            if (TryOpen(name, provider) is { } existing) return existing;
+            var chip = new CngProvider("Microsoft Platform Crypto Provider");
+            if ((TryOpen(name, chip) ?? TryOpen(name, CngProvider.MicrosoftSoftwareKeyStorageProvider)) is { } existing) return existing;
+            try { return Create(name, chip); }
+            catch (CryptographicException) { return Create(name, CngProvider.MicrosoftSoftwareKeyStorageProvider); } // no usable chip
         }
-        try { return Create(name, chip); }
-        catch (CryptographicException) { return Create(name, CngProvider.MicrosoftSoftwareKeyStorageProvider); } // no usable chip
+        finally { oneAtATime.ReleaseMutex(); }
     }
 
     private static IdentityKey? TryOpen(string name, CngProvider provider)

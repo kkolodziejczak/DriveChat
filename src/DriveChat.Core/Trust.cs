@@ -26,7 +26,7 @@ public abstract record Statement
         try
         {
             var parsed = JsonSerializer.Deserialize<Statement>(Encoding.UTF8.GetString(payload), Options);
-            return parsed is JoinRequest r && !(Names.IsValid(r.Handle) && r.Name.Length is > 0 and <= 80) ? null : parsed;
+            return parsed is JoinRequest r && !(Names.IsValid(r.Handle) && r.Name.Length is > 0 and <= 80 && Names.IsPlainText(r.Name)) ? null : parsed;
         }
         catch (JsonException) { return null; }
         catch (NotSupportedException) { return null; } // a statement without a kind

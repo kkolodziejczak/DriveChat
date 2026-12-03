@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
@@ -8,6 +10,10 @@ namespace DriveChat.Core;
 public static partial class Names
 {
     public static bool IsValid(string name) => Format().IsMatch(name) && !ReservedByWindows().IsMatch(name);
+
+    /// <summary>No line breaks, control or text-direction characters, which could disguise who asks to join.</summary>
+    public static bool IsPlainText(string text) => text.EnumerateRunes().All(r => Rune.GetUnicodeCategory(r) is not
+        (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator));
 
     public static string Require(string name, string what) => IsValid(name)
         ? name

@@ -39,6 +39,7 @@ public partial class MainWindow : Window
     private IReadOnlyList<ChatView> shown = [];
     private Mode mode = new Mode.Writing();
     private Place? open;
+    private string beforeEditing = "";
     private Joining? joining;
 
     public MainWindow(Settings settings)
@@ -48,7 +49,7 @@ public partial class MainWindow : Window
         timer.Tick += async (_, _) => await Refresh();
         Loaded += async (_, _) => { await Refresh(); timer.Start(); Composer.Focus(); };
         Activated += async (_, _) => await Refresh();
-        Closed += (_, _) => { timer.Stop(); chats?.Dispose(); };
+        Closed += (_, _) => timer.Stop(); // the chats stay open for work that is still running; Windows closes them
         ShowOpen();
     }
 
@@ -201,7 +202,9 @@ public partial class MainWindow : Window
         JoinBar.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
         if (next is null) return;
         var chat = next.Chat == open?.Chat ? "" : $" {shown.First(v => v.Place == next.Chat).Title}";
-        JoinText.Text = $"{next.Person.Name} (@{next.Person.Handle}) wants to join{chat}.";
+        JoinText.Text = shown.First(v => v.Place == next.Chat).MyHandle == next.Person.Handle
+            ? $"{next.Person.Name} wants to join{chat} as you (@{next.Person.Handle}). Approve only your own other PC."
+            : $"{next.Person.Name} (@{next.Person.Handle}) wants to join{chat}.";
     }
 
     private void ShowJoinProblem(string problem)
@@ -266,7 +269,9 @@ public partial class MainWindow : Window
 
     private void Copy_Executed(object sender, ExecutedRoutedEventArgs e)
     {
-        if (MessageList.SelectedItem is MessageRow row) Clipboard.SetText(row.Message.Text);
+        if (MessageList.SelectedItem is not MessageRow row) return;
+        try { Clipboard.SetText(row.Message.Text); }
+        catch (System.Runtime.InteropServices.COMException) { ShowSendProblem("The clipboard is in use. Try again."); }
     }
 
     private void Composer_TextChanged(object sender, TextChangedEventArgs e) => ShowSendState();
@@ -308,7 +313,7 @@ public partial class MainWindow : Window
         if (sent is not null && open != place) drafts.Remove(place);
         else if (sent is not null)
         {
-            Composer.Clear();
+            if (sending is not Mode.Editing) Composer.Clear(); // leaving an edit brings the draft back
             SetMode(new Mode.Writing());
         }
         ShowSendState();
@@ -329,7 +334,8 @@ public partial class MainWindow : Window
 
     private void SetMode(Mode next)
     {
-        if (mode is Mode.Editing && next is not Mode.Editing) Composer.Clear();
+        if (mode is Mode.Editing && next is not Mode.Editing) Composer.Text = beforeEditing;
+        if (mode is not Mode.Editing && next is Mode.Editing) beforeEditing = Composer.Text;
         mode = next;
         ComposerModeText.Text = next switch
         {
@@ -374,7 +380,7 @@ public partial class MainWindow : Window
         {
             var (changed, added) = await Task.Run(() =>
             {
-                using var key = IdentityKey.OfThisPc(Settings.KeyName);
+                using var key = Settings.OpenKey();
                 return LatestSettings().WithChat(picker.FolderName, key, startNew: true);
             });
             changed.Save();

@@ -28,7 +28,7 @@ public partial class WelcomeDialog : Window
         try
         {
             var settings = Settings.Create(PersonName.Text, Handle.Text);
-            using var key = IdentityKey.OfThisPc(Settings.KeyName);
+            using var key = Settings.OpenKey();
             saved = settings.WithChat(Folder.Text.Trim(), key, startNew: true).Settings;
             saved.Save();
             DialogResult = true;

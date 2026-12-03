@@ -18,7 +18,7 @@ Zip `dist` for colleagues; they need nothing else. The programs are not code-sig
 2. Join: in OneDrive, "Add shortcut to My files" on the shared folder, wait until it syncs, then choose it. Someone in the chat clicks **Approve**.
 3. To remove someone, stop sharing the folder with them. They keep what they already received.
 
-Choose a folder only when OneDrive has finished syncing: an empty folder starts a new chat. Prefer a SharePoint or Teams folder for a chat that must outlive its owner's account.
+Choose a folder only when OneDrive has finished syncing: in the window, an empty folder starts a new chat. Prefer a SharePoint or Teams folder for a chat that must outlive its owner's account.
 
 ## Agents
 

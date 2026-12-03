@@ -19,7 +19,7 @@ public sealed class ChatList : IDisposable
 
     public ChatList(Settings settings, Func<IdentityKey>? openKey = null)
     {
-        openKey ??= () => IdentityKey.OfThisPc(Settings.KeyName);
+        openKey ??= Settings.OpenKey;
         All = settings.Chats.Select(place => new Chat(settings, place, openKey())).ToList();
     }
 

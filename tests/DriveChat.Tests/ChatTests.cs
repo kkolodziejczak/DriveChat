@@ -594,6 +594,54 @@ public sealed class ChatTests : IDisposable
         Assert.Equal("wake", Assert.Single(await waiting).Text);
     }
 
+    [Theory]
+    [InlineData("Anna\nZed Nowak (@zed)")]
+    [InlineData("Anna\u202Edez")]
+    public void Disguised_names_are_refused(string name)
+    {
+        var anna = Pc("anna");
+        Assert.Throws<ChatException>(() => Settings.Create(name, "zed"));
+        ForgeAs("zed", new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Handle = "zed", Name = name });
+        Assert.Empty(anna.Waiting());
+    }
+
+    [Fact]
+    public void Another_key_is_never_used_silently()
+    {
+        UsePc("anna");
+        Directory.CreateDirectory(Settings.Home);
+        File.WriteAllText(Path.Combine(Settings.Home, "key-id.txt"), "the key used before");
+        try { Assert.Contains("key", Assert.Throws<ChatException>(() => Settings.OpenKey().Dispose()).Message); }
+        finally { DeleteKeys("DriveChat-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Settings.Home.ToUpperInvariant())))[..12]); }
+    }
+
+    [Fact]
+    public void Programs_starting_at_once_get_the_same_new_key()
+    {
+        var name = "DriveChat-test-" + Guid.NewGuid();
+        try
+        {
+            using var together = new Barrier(4);
+            var ids = new string[4];
+            var threads = Enumerable.Range(0, 4).Select(i => new Thread(() =>
+            {
+                together.SignalAndWait();
+                using var key = IdentityKey.OfThisPc(name);
+                ids[i] = key.Id;
+            })).ToList();
+            threads.ForEach(t => t.Start());
+            threads.ForEach(t => t.Join());
+            Assert.Single(ids.Distinct());
+        }
+        finally { DeleteKeys(name); }
+    }
+
+    private static void DeleteKeys(string name)
+    {
+        foreach (var provider in new[] { new CngProvider("Microsoft Platform Crypto Provider"), CngProvider.MicrosoftSoftwareKeyStorageProvider })
+            if (CngKey.Exists(name, provider)) CngKey.Open(name, provider).Delete();
+    }
+
     [Fact]
     public void Key_of_this_pc_is_stable_and_signs()
     {
@@ -606,10 +654,6 @@ public sealed class ChatTests : IDisposable
             var file = SignedFile.Sign(again, "x");
             Assert.NotNull(SignedFile.Verify(file.ToJson(), file.Id));
         }
-        finally
-        {
-            foreach (var provider in new[] { new CngProvider("Microsoft Platform Crypto Provider"), CngProvider.MicrosoftSoftwareKeyStorageProvider })
-                if (CngKey.Exists(name, provider)) CngKey.Open(name, provider).Delete();
-        }
+        finally { DeleteKeys(name); }
     }
 }
