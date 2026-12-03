@@ -24,25 +24,70 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
 
     private static string FilePath => Path.Combine(Home, "settings.json");
 
-    /// <summary>This PC's key. Never a different one than before: a new key would be a stranger in every chat.</summary>
+    private static string KeyPath => Path.Combine(Home, "key.bin");
+
+    /// <summary>This person's key, which only this Windows user can open. Never a different one than before: a new key would be a stranger in every chat.</summary>
     public static IdentityKey OpenKey()
     {
-        var key = IdentityKey.OfThisPc(KeyName);
-        var path = Path.Combine(Home, "key-id.txt");
-        if (!File.Exists(path))
+        if (!File.Exists(KeyPath))
         {
+            if (Load() is { Chats.Count: > 0 }) throw NoKey();
+            using var fresh = IdentityKey.New();
             Directory.CreateDirectory(Home);
-            WholeFile.Create(path, key.Id);
+            WholeFile.Create(KeyPath, Protected(fresh)); // keeps the key of a program that was faster
         }
-        if (File.ReadAllText(path) != key.Id)
-        {
-            key.Dispose();
-            throw new ChatException("This PC's DriveChat key is not available right now. Restart Windows and try again.");
-        }
-        return key;
+        try { return IdentityKey.Of(ProtectedData.Unprotect(Convert.FromBase64String(File.ReadAllText(KeyPath)), null, DataProtectionScope.CurrentUser)); }
+        catch (Exception e) when (e is CryptographicException or FormatException) { throw NoKey(); }
+
+        static ChatException NoKey() => new($"Your DriveChat key is missing or cannot be opened: {KeyPath}. To use your key file, delete {FilePath} and start DriveChat again.");
     }
 
-    private static string KeyName => $"DriveChat-{ShortHash(Home.ToUpperInvariant())}";
+    private static string Protected(IdentityKey key) =>
+        Convert.ToBase64String(ProtectedData.Protect(key.Export(), null, DataProtectionScope.CurrentUser));
+
+    private sealed record KeyFile(byte[] Key, string Settings);
+
+    /// <summary>Puts the key and these settings into one file for another PC. Whoever has the file can write as this person.</summary>
+    public void SaveKeyFile(string path)
+    {
+        if (Chats.Any(c => Path.GetFullPath(path).StartsWith(c.Folder + '\\', StringComparison.OrdinalIgnoreCase)))
+            throw new ChatException("Everyone in the chat can read that folder. Save the key file somewhere else.");
+        using var key = OpenKey();
+        var portable = this with { Chats = Chats.Select(c => c with { Folder = Portable(c.Folder) }).ToList() };
+        WholeFile.Replace(path, JsonSerializer.Serialize(new KeyFile(key.Export(), JsonSerializer.Serialize(portable))));
+    }
+
+    /// <summary>Sets up this PC like the one that saved the file. A key that was here is kept aside.</summary>
+    public static Settings UseKeyFile(string path)
+    {
+        if (File.Exists(FilePath)) throw new ChatException("DriveChat is already set up on this PC.");
+        if (new FileInfo(path).Length > MaxKeyFileBytes) throw NoKeyFile();
+        try
+        {
+            if (JsonSerializer.Deserialize<KeyFile>(File.ReadAllText(path)) is not { Key: not null, Settings: not null } file || Parse(file.Settings) is not { } settings) throw NoKeyFile();
+            using var key = IdentityKey.Of(file.Key);
+            Directory.CreateDirectory(Home);
+            if (File.Exists(KeyPath)) File.Move(KeyPath, Path.Combine(Home, $"key-{Guid.NewGuid():N}.bin"));
+            WholeFile.Replace(KeyPath, Protected(key));
+            settings.Save();
+            return settings;
+        }
+        catch (Exception e) when (e is JsonException or CryptographicException) { throw NoKeyFile(); }
+
+        static ChatException NoKeyFile() => new("This is not a DriveChat key file, or it is damaged.");
+    }
+
+    private const int MaxKeyFileBytes = 1024 * 1024;
+
+    // OneDrive folders lie in the user's folder, whose name differs between PCs.
+    private const string UserFolder = "%USERPROFILE%";
+    private static string ThisUserFolder => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    private static string Portable(string folder) =>
+        folder.StartsWith(ThisUserFolder + '\\', StringComparison.OrdinalIgnoreCase) ? UserFolder + folder[ThisUserFolder.Length..] : folder;
+
+    private static string Local(string folder) =>
+        folder.StartsWith(UserFolder + '\\', StringComparison.Ordinal) ? ThisUserFolder + folder[UserFolder.Length..] : folder;
 
     public static Settings Create(string name, IReadOnlyList<ChatPlace>? chats = null) =>
         Names.ProblemWithPersonName(name) is { } problem ? throw new ChatException(problem) : new Settings(name, chats ?? []);
@@ -130,18 +175,21 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
     public static string StatePathOf(ChatPlace place) =>
         Path.Combine(Home, $"state-{ShortHash(place.Team)}.db");
 
-    public static Settings? Load()
+    public static Settings? Load() => !File.Exists(FilePath) ? null
+        : Parse(File.ReadAllText(FilePath)) ?? throw new ChatException($"Settings are damaged: {FilePath}. Delete that file and start again.");
+
+    /// <summary>Null when the text is damaged.</summary>
+    private static Settings? Parse(string json)
     {
-        if (!File.Exists(FilePath)) return null;
         try
         {
-            return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) is { } raw && (raw.Chats ?? []).All(IsValid)
-                ? Create(raw.Name ?? "", raw.Chats) : throw Damaged();
+            if (JsonSerializer.Deserialize<Settings>(json) is not { Name: not null } raw || Names.ProblemWithPersonName(raw.Name) is not null) return null;
+            var chats = (raw.Chats ?? []).Select(c => c is { Folder: not null } ? c with { Folder = Local(c.Folder) } : c).ToList();
+            return chats.All(IsValid) ? new Settings(raw.Name, chats) : null;
         }
-        catch (JsonException) { throw Damaged(); }
+        catch (JsonException) { return null; }
 
         static bool IsValid(ChatPlace? place) => place is { Folder: not null, Team: not null } && Path.IsPathFullyQualified(place.Folder) && TeamId.IsValid(place.Team);
-        static ChatException Damaged() => new($"Settings are damaged: {FilePath}. Delete that file and start again.");
     }
 
     public void Save()

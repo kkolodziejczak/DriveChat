@@ -29,7 +29,10 @@
     </Grid>
     <TextBlock x:Name="Problem" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Margin="0,6,0,0"
                AutomationProperties.LiveSetting="Assertive"/>
-    <Button x:Name="ContinueButton" Content="Continue" Style="{StaticResource Primary}" MinWidth="110" IsDefault="True" IsEnabled="False"
-            HorizontalAlignment="Right" Margin="0,6,0,0" Click="Continue_Click"/>
+    <DockPanel Margin="0,6,0,0" LastChildFill="False">
+      <Button x:Name="ContinueButton" DockPanel.Dock="Right" Content="Continue" Style="{StaticResource Primary}" MinWidth="110" IsDefault="True"
+              IsEnabled="False" Click="Continue_Click"/>
+      <Button Content="Use key file..." Style="{StaticResource Quiet}" Margin="-6,0,0,0" Click="UseKeyFile_Click"/>
+    </DockPanel>
   </StackPanel>
 </Window>

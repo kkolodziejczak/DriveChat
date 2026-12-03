@@ -60,6 +60,18 @@ public partial class WelcomeDialog : Window
         }
     }
 
+    private void UseKeyFile_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Filter = SettingsDialog.KeyFileFilter };
+        if (picker.ShowDialog(this) != true) return;
+        try
+        {
+            saved = Settings.UseKeyFile(picker.FileName);
+            DialogResult = true;
+        }
+        catch (Exception x) when (ChatException.IsShown(x)) { Problem.Text = x.Message; }
+    }
+
     private void Continue_Click(object sender, RoutedEventArgs e)
     {
         try

@@ -58,6 +58,7 @@
       <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
     <Style x:Key="Dialog" TargetType="Window">
+      <Setter Property="Icon" Value="DriveChat.ico"/>
       <Setter Property="FontFamily" Value="Segoe UI"/>
       <Setter Property="FontSize" Value="14"/>
       <Setter Property="Background" Value="White"/>

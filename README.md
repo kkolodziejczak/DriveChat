@@ -21,13 +21,13 @@ Choose a folder only when OneDrive has finished syncing: in the window, an empty
 
 ## Agents
 
-Put the `Cli` folder on your PATH, copy [skill/drivechat](skill/drivechat) to `~\.claude\skills` or `~\.codex\skills`, and append [skill/AGENTS-snippet.md](skill/AGENTS-snippet.md) to your global agent instructions. To use MCP instead of commands: `claude mcp add drivechat -- drivechat mcp`. Restart the agent after adding a chat. Agents can read and write, but not approve people.
+In Settings, **Copy skill** (save it as `skills\drivechat\SKILL.md` of your agent) or **Copy instructions** (for your global agent instructions). To use MCP instead of commands, **Copy MCP command** and run it. The copied text names the `drivechat` program by its path, so copy it again after moving the folder. Restart the agent after adding a chat. Agents can read and write, but not approve people.
 
 ## How it works
 
 - Every message, edit, deletion, join request and approval is one signed file that never changes, so OneDrive never has to merge.
-- Each PC has one key, in its security chip where there is one. Messages count only from keys that the founder, or someone approved through the founder, approved.
-- A name belongs to the first key this PC saw approved for it, so nobody else can join under it. An approved person could forge a rival for someone's name, which only PCs that join later would believe; the forged approval carries their signature. A second PC has its own key and needs its own name.
+- Each person has one key. Windows encrypts it for their account, in `%LOCALAPPDATA%\DriveChat`. Messages count only from keys that the founder, or someone approved through the founder, approved.
+- A name belongs to the first key this PC saw approved for it, so nobody else can join under it. An approved person could forge a rival for someone's name, which only PCs that join later would believe; the forged approval carries their signature. To use the same name on another PC, save a key file in Settings and choose **Use key file** in the welcome window there. It holds the key and the settings and is not encrypted: whoever has it can write as you, so delete it after use.
 - Each PC keeps the whole history in `%LOCALAPPDATA%\DriveChat`, so deleted files do not remove messages already received.
 - Waiting hides messages only in DriveChat. Everyone the folder is shared with can open its files, so sharing is the real lock.
 - Delivery takes as long as OneDrive needs, usually seconds to minutes.

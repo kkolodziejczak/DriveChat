@@ -6,11 +6,15 @@
   <StackPanel Margin="20">
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-      <Label Content="Your name" Target="{Binding ElementName=PersonName}" Padding="0,0,20,12" VerticalAlignment="Center"/>
-      <TextBox x:Name="PersonName" Grid.Column="1" MaxLength="40" Margin="0,0,0,12"/>
+      <Label Target="{Binding ElementName=PersonName}" Padding="0,0,20,6" VerticalAlignment="Center">
+        <TextBlock>Your name <Run Text="*" Foreground="{StaticResource Danger}"/></TextBlock>
+      </Label>
+      <TextBox x:Name="PersonName" Grid.Column="1" MaxLength="40" Margin="0,0,0,6" TextChanged="Name_Changed" AutomationProperties.Name="Your name, required"/>
     </Grid>
-    <TextBlock Text="Chats where you are approved keep your old name." Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
-    <ItemsControl x:Name="ChatLines" Margin="0,16,0,0" Focusable="False">
+    <TextBlock x:Name="NameHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+    <Button Content="Save key file..." HorizontalAlignment="Right" Margin="0,8,0,0" Click="SaveKeyFile_Click"/>
+    <TextBlock Text="Chats" FontWeight="SemiBold" Margin="0,8,0,2"/>
+    <ItemsControl x:Name="ChatLines" Focusable="False">
       <ItemsControl.ItemTemplate>
         <DataTemplate>
           <DockPanel Margin="0,2">
@@ -21,6 +25,12 @@
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
+    <TextBlock Text="Agents" FontWeight="SemiBold" Margin="0,14,0,6"/>
+    <UniformGrid Rows="1" Margin="-4,0">
+      <Button Content="Copy skill" Margin="4,0" Padding="4,6" Click="CopySkill_Click"/>
+      <Button Content="Copy instructions" Margin="4,0" Padding="4,6" Click="CopyInstructions_Click"/>
+      <Button Content="Copy MCP command" Margin="4,0" Padding="4,6" Click="CopyMcpCommand_Click"/>
+    </UniformGrid>
     <TextBlock x:Name="Problem" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Margin="0,12,0,0"
                AutomationProperties.LiveSetting="Assertive"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">

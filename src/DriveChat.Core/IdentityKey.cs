@@ -10,31 +10,17 @@ public sealed class IdentityKey(ECDsa key) : IDisposable
 
     public static string IdOf(byte[] publicKey) => Convert.ToHexStringLower(SHA256.HashData(publicKey));
 
-    /// <summary>The key of this PC and Windows user, kept in the security chip where there is one. It cannot be exported.</summary>
-    public static IdentityKey OfThisPc(string name)
-    {
-        // The chip lets programs that start together create the key twice, so only one may look and create at a time.
-        using var oneAtATime = new Mutex(false, $@"Local\{name}");
-        try { oneAtATime.WaitOne(); }
-        catch (AbandonedMutexException) { } // the other program ended; the key is either there or not
-        try
-        {
-            var chip = new CngProvider("Microsoft Platform Crypto Provider");
-            if ((TryOpen(name, chip) ?? TryOpen(name, CngProvider.MicrosoftSoftwareKeyStorageProvider)) is { } existing) return existing;
-            try { return Create(name, chip); }
-            catch (CryptographicException) { return Create(name, CngProvider.MicrosoftSoftwareKeyStorageProvider); } // no usable chip
-        }
-        finally { oneAtATime.ReleaseMutex(); }
-    }
+    public static IdentityKey New() => new(ECDsa.Create(ECCurve.NamedCurves.nistP256));
 
-    private static IdentityKey? TryOpen(string name, CngProvider provider)
-    {
-        try { return CngKey.Exists(name, provider) ? new IdentityKey(new ECDsaCng(CngKey.Open(name, provider))) : null; }
-        catch (CryptographicException) { return null; } // no usable chip
-    }
+    /// <summary>The whole key as bytes, for <see cref="Of"/>.</summary>
+    public byte[] Export() => key.ExportPkcs8PrivateKey();
 
-    private static IdentityKey Create(string name, CngProvider provider) =>
-        new(new ECDsaCng(CngKey.Create(CngAlgorithm.ECDsaP256, name, new CngKeyCreationParameters { Provider = provider, ExportPolicy = CngExportPolicies.None })));
+    public static IdentityKey Of(byte[] exported)
+    {
+        var key = ECDsa.Create();
+        key.ImportPkcs8PrivateKey(exported, out var read);
+        return read == exported.Length && key.KeySize == 256 ? new IdentityKey(key) : throw new CryptographicException("This is not a DriveChat key.");
+    }
 
     public byte[] Sign(byte[] data) => key.SignData(data, HashAlgorithmName.SHA256);
 

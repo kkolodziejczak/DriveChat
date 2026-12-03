@@ -11,6 +11,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="DriveChat.ico" />
+    <EmbeddedResource Include="..\..\skill\drivechat\SKILL.md" LogicalName="SKILL.md" />
+    <EmbeddedResource Include="..\..\skill\AGENTS-snippet.md" LogicalName="AGENTS-snippet.md" />
     <ProjectReference Include="..\DriveChat.Core\DriveChat.Core.csproj" />
   </ItemGroup>
 </Project>

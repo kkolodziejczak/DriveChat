@@ -98,17 +98,14 @@ public sealed partial class ChatTests
     public Task Welcome_keeps_chats_that_were_added_meanwhile() => OnUi(() =>
     {
         var two = ChatsIn("one", "two");
-        try
-        {
-            var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
-            two.Save(); // drivechat setup and add-chat, while the dialog is open
-            Field<TextBox>(dialog, "PersonName").Text = "Anna-B";
-            Field<TextBox>(dialog, "Folder").Text = two.Chats[1].Folder;
-            Call(dialog, "Continue_Click", null, null);
-            Assert.Equal("Anna-B", Settings.Load()!.Name); // control: it saved
-            Assert.Equal(two.Chats, Settings.Load()!.Chats);
-        }
-        finally { DeleteKeyOfHome(); }
+        var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
+        Settings.OpenKey().Dispose();
+        two.Save(); // drivechat setup and add-chat, while the dialog is open
+        Field<TextBox>(dialog, "PersonName").Text = "Anna-B";
+        Field<TextBox>(dialog, "Folder").Text = two.Chats[1].Folder;
+        Call(dialog, "Continue_Click", null, null);
+        Assert.Equal("Anna-B", Settings.Load()!.Name); // control: it saved
+        Assert.Equal(two.Chats, Settings.Load()!.Chats);
     });
 
     [Fact]
@@ -177,42 +174,59 @@ public sealed partial class ChatTests
     {
         Pc("anna");
         UsePc("other");
-        try
-        {
-            var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
-            var (name, folder) = (Field<TextBox>(dialog, "PersonName"), Field<TextBox>(dialog, "Folder"));
-            var (nameLine, folderLine) = (Field<TextBlock>(dialog, "NameLine"), Field<TextBlock>(dialog, "FolderLine"));
-            var button = Field<Button>(dialog, "ContinueButton");
-            Assert.False(button.IsEnabled);
+        var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
+        var (name, folder) = (Field<TextBox>(dialog, "PersonName"), Field<TextBox>(dialog, "Folder"));
+        var (nameLine, folderLine) = (Field<TextBlock>(dialog, "NameLine"), Field<TextBlock>(dialog, "FolderLine"));
+        var button = Field<Button>(dialog, "ContinueButton");
+        Assert.False(button.IsEnabled);
 
-            folder.Text = Shared;
-            await Until(() => folderLine.Text == "Joins the chat shared");
-            Assert.False(button.IsEnabled); // no name yet
-            Assert.Equal("", nameLine.Text);
+        folder.Text = Shared;
+        await Until(() => folderLine.Text == "Joins the chat shared");
+        Assert.False(button.IsEnabled); // no name yet
+        Assert.Equal("", nameLine.Text);
 
-            name.Text = "Zed";
-            await Until(() => button.IsEnabled);
-            Assert.Equal("Others mention you as @zed", nameLine.Text);
+        name.Text = "Zed";
+        await Until(() => button.IsEnabled);
+        Assert.Equal("Others mention you as @zed", nameLine.Text);
 
-            name.Text = "Zed Nowak";
-            Assert.False(button.IsEnabled); // at once, before the folder is checked again
-            Assert.Contains("No spaces", nameLine.Text);
+        name.Text = "Zed Nowak";
+        Assert.False(button.IsEnabled); // at once, before the folder is checked again
+        Assert.Contains("No spaces", nameLine.Text);
 
-            name.Text = "Anna";
-            await Until(() => nameLine.Text.Contains("already in this chat"));
-            Assert.False(button.IsEnabled);
+        name.Text = "Anna";
+        await Until(() => nameLine.Text.Contains("already in this chat"));
+        Assert.False(button.IsEnabled);
 
-            name.Text = "Zed";
-            folder.Text = Path.Combine(root, "gone");
-            await Until(() => folderLine.Text.Contains("not found"));
-            Assert.False(button.IsEnabled);
-        }
-        finally { DeleteKeyOfHome(); }
+        name.Text = "Zed";
+        folder.Text = Path.Combine(root, "gone");
+        await Until(() => folderLine.Text.Contains("not found"));
+        Assert.False(button.IsEnabled);
 
         static async Task Until(Func<bool> condition)
         {
             for (var i = 0; !condition() && i < 500; i++) await Task.Delay(20);
             Assert.True(condition());
         }
+    });
+
+    [Fact]
+    public void Agent_texts_name_the_program_by_its_path()
+    {
+        var program = Path.Combine(AppContext.BaseDirectory, "Cli", "drivechat.exe");
+        Assert.StartsWith("---\nname: drivechat\n", AgentTexts.Skill);
+        Assert.Contains("mark-read", AgentTexts.Skill);
+        Assert.All([AgentTexts.Skill, AgentTexts.Instructions, AgentTexts.McpCommand], text => Assert.Equal(2, text.Split(program).Length));
+    }
+
+    [Fact]
+    public Task Every_window_has_the_icon() => OnUi(() =>
+    {
+        Window[] windows =
+        [
+            new MainWindow(Settings.Create("Anna")),
+            (Window)Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!,
+            (Window)Activator.CreateInstance(typeof(SettingsDialog), Private, null, [Settings.Create("Anna")], null)!,
+        ];
+        Assert.All(windows, w => Assert.NotNull(w.Icon)); // Windows would show the icon of whichever program hosts it
     });
 }

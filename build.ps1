@@ -9,4 +9,4 @@ foreach ($part in @{ App = 'dist' }, @{ Cli = 'dist/Cli' }) {
     Invoke-DotNet publish "src/DriveChat.$($part.Keys)" -c Release -r win-x64 --self-contained -o "$($part.Values)" --nologo -v q `
         -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none
 }
-Copy-Item skill, README.md dist -Recurse
+Copy-Item README.md dist

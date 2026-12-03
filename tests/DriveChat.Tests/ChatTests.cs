@@ -447,14 +447,10 @@ public sealed partial class ChatTests : IDisposable
     {
         var anna = Pc("anna");
         UsePc("other");
-        try
-        {
-            Settings.Create("Zed", [anna.Place]).RequireFreeName(); // control
-            Assert.Throws<ChatException>(() => Settings.Create("Anna", [anna.Place]).RequireFreeName());
-            Directory.Move(Shared, Shared + "-gone");
-            Settings.Create("Anna", [anna.Place]).RequireFreeName(); // cannot be checked now
-        }
-        finally { DeleteKeyOfHome(); }
+        Settings.Create("Zed", [anna.Place]).RequireFreeName(); // control
+        Assert.Throws<ChatException>(() => Settings.Create("Anna", [anna.Place]).RequireFreeName());
+        Directory.Move(Shared, Shared + "-gone");
+        Settings.Create("Anna", [anna.Place]).RequireFreeName(); // cannot be checked now
     }
 
     [Fact]
@@ -465,20 +461,16 @@ public sealed partial class ChatTests : IDisposable
         var photos = Directory.CreateDirectory(Path.Combine(root, "photos")).FullName;
         File.WriteAllText(Path.Combine(photos, "a.jpg"), "");
         UsePc("other");
-        try
-        {
-            var before = Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories);
-            Assert.Equal(new JoinCheck(null, null, "Joins the chat shared"), Settings.Check("Zed", Shared + "\\"));
-            Assert.Equal(new JoinCheck(null, null, "Starts a new chat here"), Settings.Check("Zed", empty));
-            Assert.Contains("other files", Settings.Check("Zed", photos).FolderProblem);
-            Assert.Contains("not found", Settings.Check("Zed", Path.Combine(root, "gone")).FolderProblem);
-            Assert.Contains("full path", Settings.Check("Zed", "shared").FolderProblem);
-            Assert.Contains("No spaces", Settings.Check("Zed Nowak", Shared).NameProblem);
-            Assert.Equal(before, Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories));
-            Assert.Contains("already in this chat", Settings.Check("ANNA", Shared).NameProblem);
-            Assert.Null(Settings.Check("Anna", empty).NameProblem); // taken only in the other chat
-        }
-        finally { DeleteKeyOfHome(); }
+        var before = Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories);
+        Assert.Equal(new JoinCheck(null, null, "Joins the chat shared"), Settings.Check("Zed", Shared + "\\"));
+        Assert.Equal(new JoinCheck(null, null, "Starts a new chat here"), Settings.Check("Zed", empty));
+        Assert.Contains("other files", Settings.Check("Zed", photos).FolderProblem);
+        Assert.Contains("not found", Settings.Check("Zed", Path.Combine(root, "gone")).FolderProblem);
+        Assert.Contains("full path", Settings.Check("Zed", "shared").FolderProblem);
+        Assert.Contains("No spaces", Settings.Check("Zed Nowak", Shared).NameProblem);
+        Assert.Equal(before, Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories));
+        Assert.Contains("already in this chat", Settings.Check("ANNA", Shared).NameProblem);
+        Assert.Null(Settings.Check("Anna", empty).NameProblem); // taken only in the other chat
     }
 
     [Fact]
@@ -717,32 +709,151 @@ public sealed partial class ChatTests : IDisposable
     [Fact]
     public void Another_key_is_never_used_silently()
     {
-        UsePc("anna");
-        Directory.CreateDirectory(Settings.Home);
-        File.WriteAllText(Path.Combine(Settings.Home, "key-id.txt"), "the key used before");
-        try { Assert.Contains("key", Assert.Throws<ChatException>(() => Settings.OpenKey().Dispose()).Message); }
-        finally { DeleteKeyOfHome(); }
+        var settings = ChatsIn("team");
+        string first;
+        using (var key = Settings.OpenKey()) first = key.Id;
+        using (var key = Settings.OpenKey()) Assert.Equal(first, key.Id); // control
+        settings.Save();
+        var path = Path.Combine(Settings.Home, "key.bin");
+        File.WriteAllText(path, "AAAA");
+        Assert.Contains("key", Assert.Throws<ChatException>(() => Settings.OpenKey().Dispose()).Message);
+        File.Delete(path);
+        Assert.Contains("key", Assert.Throws<ChatException>(() => Settings.OpenKey().Dispose()).Message);
+        Assert.False(File.Exists(path));
     }
 
     [Fact]
     public void Programs_starting_at_once_get_the_same_new_key()
     {
-        var name = "DriveChat-test-" + Guid.NewGuid();
-        try
+        UsePc("anna");
+        using var together = new Barrier(4);
+        var ids = new string[4];
+        var threads = Enumerable.Range(0, 4).Select(i => new Thread(() =>
         {
-            using var together = new Barrier(4);
-            var ids = new string[4];
-            var threads = Enumerable.Range(0, 4).Select(i => new Thread(() =>
-            {
-                together.SignalAndWait();
-                using var key = IdentityKey.OfThisPc(name);
-                ids[i] = key.Id;
-            })).ToList();
-            threads.ForEach(t => t.Start());
-            threads.ForEach(t => t.Join());
-            Assert.Single(ids.Distinct());
+            together.SignalAndWait();
+            using var key = Settings.OpenKey();
+            ids[i] = key.Id;
+        })).ToList();
+        threads.ForEach(t => t.Start());
+        threads.ForEach(t => t.Join());
+        Assert.Single(ids.Distinct());
+    }
+
+    [Fact]
+    public void Key_on_disk_is_encrypted()
+    {
+        UsePc("anna");
+        using var key = Settings.OpenKey();
+        var stored = Convert.FromBase64String(File.ReadAllText(Path.Combine(Settings.Home, "key.bin")));
+        var secret = ECDsa.Create();
+        secret.ImportPkcs8PrivateKey(key.Export(), out _);
+        Assert.True(key.Export().AsSpan().IndexOf(secret.ExportParameters(true).D) > 0); // control
+        Assert.Equal(-1, stored.AsSpan().IndexOf(secret.ExportParameters(true).D));
+        var file = SignedFile.Sign(key, "x");
+        Assert.NotNull(SignedFile.Verify(file.ToJson(), file.Id)); // it signs
+    }
+
+    // Key file
+
+    private string KeyFilePath => Path.Combine(root, "anna.drivechat-key");
+
+    /// <summary>Anna's PC with its real key and a chat, saved to the key file.</summary>
+    private Settings SavedPc()
+    {
+        UsePc("anna");
+        Directory.CreateDirectory(Shared);
+        using var key = Settings.OpenKey();
+        var settings = Settings.Create("Anna").WithChat(Shared, key, startNew: true).Settings;
+        settings.Save();
+        settings.SaveKeyFile(KeyFilePath);
+        return settings;
+    }
+
+    private Chat OpenSaved()
+    {
+        var settings = Settings.Load()!;
+        var chat = new Chat(settings, settings.Chats[0], Settings.OpenKey());
+        opened.Add(chat);
+        chat.AskToJoin();
+        return chat;
+    }
+
+    [Fact]
+    public void Key_file_sets_up_another_pc_the_same_way()
+    {
+        var settings = SavedPc();
+        var desktop = OpenSaved();
+        UsePc("laptop");
+        Assert.Equal(settings.Chats, Settings.UseKeyFile(KeyFilePath).Chats);
+        Assert.Equal("Anna", Settings.Load()!.Name);
+        var laptop = OpenSaved();
+        Assert.Equal(("anna", "Anna"), laptop.Me()); // in at once, without another approval
+        UsePc("anna");
+        var id = desktop.Send(Via.Human, "general", "from the desktop").Id;
+        laptop.Edit(Via.Human, id, "from the laptop");
+        Assert.Equal("from the laptop", Assert.Single(desktop.Read("general")).Text);
+        Assert.Empty(laptop.ReadNew(Via.Human)); // own messages are not new
+        Assert.Single(desktop.People());
+    }
+
+    [Fact]
+    public void Key_file_finds_a_folder_under_another_user_name()
+    {
+        var mine = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.StartsWith(mine, root); // control
+        SavedPc();
+        var json = (string)JsonNode.Parse(File.ReadAllText(KeyFilePath))!["Settings"]!;
+        Assert.StartsWith(@"%USERPROFILE%\", (string)JsonNode.Parse(json)!["Chats"]![0]!["Folder"]!);
+        UsePc("laptop");
+        Assert.Equal(Shared, Assert.Single(Settings.UseKeyFile(KeyFilePath).Chats).Folder);
+    }
+
+    [Fact]
+    public void Damaged_key_file_is_refused_and_changes_nothing()
+    {
+        SavedPc();
+        UsePc("laptop");
+        var good = File.ReadAllText(KeyFilePath);
+        using var otherCurve = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var file = JsonNode.Parse(good)!;
+        foreach (var text in new[]
+                 {
+                     "", "null", "{}", "nonsense", good[..^10], new string(' ', 2 * 1024 * 1024) + good,
+                     With("Key", "AAAA"), With("Key", "not base64!"), With("Key", Convert.ToBase64String(otherCurve.ExportPkcs8PrivateKey())),
+                     With("Settings", "{}"), With("Settings", """{"Name":"Zed Nowak","Chats":[]}"""),
+                 })
+        {
+            File.WriteAllText(KeyFilePath, text);
+            Assert.Contains("not a DriveChat key file", Assert.Throws<ChatException>(() => Settings.UseKeyFile(KeyFilePath)).Message);
         }
-        finally { DeleteKeys(name); }
+        Assert.False(Directory.Exists(Settings.Home)); // the failures left nothing behind
+        File.WriteAllText(KeyFilePath, good); // control
+        Settings.UseKeyFile(KeyFilePath);
+
+        string With(string field, string value)
+        {
+            var changed = file.DeepClone();
+            changed[field] = value;
+            return changed.ToJsonString();
+        }
+    }
+
+    [Fact]
+    public void Key_file_never_replaces_a_pc_that_is_set_up_and_keeps_an_unused_key()
+    {
+        var settings = SavedPc();
+        var shared = Path.Combine(Shared, "trust", "anna.drivechat-key");
+        Assert.Contains("somewhere else", Assert.Throws<ChatException>(() => settings.SaveKeyFile(shared)).Message);
+        Assert.False(File.Exists(shared));
+        UsePc("other");
+        Settings.Create("Zed").Save();
+        Assert.Contains("already set up", Assert.Throws<ChatException>(() => Settings.UseKeyFile(KeyFilePath)).Message);
+        UsePc("laptop");
+        Settings.OpenKey().Dispose();
+        var old = File.ReadAllText(Path.Combine(Settings.Home, "key.bin"));
+        Settings.UseKeyFile(KeyFilePath);
+        Assert.Contains(old, Directory.GetFiles(Settings.Home, "key-*.bin").Select(File.ReadAllText));
+        Assert.NotEqual(old, File.ReadAllText(Path.Combine(Settings.Home, "key.bin")));
     }
 
     private static async Task<string> Cli(string line, string input = "") => await Commands.Run(line.Split(' '), new StringReader(input));
@@ -752,48 +863,20 @@ public sealed partial class ChatTests : IDisposable
     {
         UsePc("anna");
         Directory.CreateDirectory(Shared);
-        try
-        {
-            await Cli("setup --name Anna");
-            Assert.Contains("No chat is added yet", (await Assert.ThrowsAsync<ChatException>(() => Cli("people"))).Message);
-            await Assert.ThrowsAsync<ChatException>(() => Cli("read --chat x"));
-            Assert.Contains("empty", (await Assert.ThrowsAsync<ChatException>(() => Cli($"add-chat {Shared}"))).Message);
-            await Cli($"add-chat {Shared} --new");
-            var sent = JsonNode.Parse(await Cli("send general - --as human", "two\nlines"))!;
-            var id = (string)sent["id"]!;
-            Assert.Equal("two\nlines", (string)JsonNode.Parse(await Cli("read --new"))![0]!["text"]!);
-            Assert.Contains(id, await Cli($"mark-read {id}"));
-            Assert.DoesNotContain(id, await Cli($"mark-read {id}"));
-            Assert.Equal("agent", (string)JsonNode.Parse(await Cli("send general -- --new"))!["via"]!);
-            await Assert.ThrowsAsync<ChatException>(() => Cli($"reply {id} hi --chat nonexistent"));
-            await Assert.ThrowsAsync<ChatException>(() => Cli("read --limit 0"));
-            await Assert.ThrowsAsync<ChatException>(() => Cli("approve x"));
-            Assert.Contains("removed", await Cli("remove-chat shared"));
-        }
-        finally { DeleteKeyOfHome(); }
-    }
-
-    private static void DeleteKeyOfHome() =>
-        DeleteKeys("DriveChat-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Settings.Home.ToUpperInvariant())))[..12]);
-
-    private static void DeleteKeys(string name)
-    {
-        foreach (var provider in new[] { new CngProvider("Microsoft Platform Crypto Provider"), CngProvider.MicrosoftSoftwareKeyStorageProvider })
-            if (CngKey.Exists(name, provider)) CngKey.Open(name, provider).Delete();
-    }
-
-    [Fact]
-    public void Key_of_this_pc_is_stable_and_signs()
-    {
-        var name = "DriveChat-test-" + Guid.NewGuid();
-        try
-        {
-            using var first = IdentityKey.OfThisPc(name);
-            using var again = IdentityKey.OfThisPc(name);
-            Assert.Equal(first.Id, again.Id);
-            var file = SignedFile.Sign(again, "x");
-            Assert.NotNull(SignedFile.Verify(file.ToJson(), file.Id));
-        }
-        finally { DeleteKeys(name); }
+        await Cli("setup --name Anna");
+        Assert.Contains("No chat is added yet", (await Assert.ThrowsAsync<ChatException>(() => Cli("people"))).Message);
+        await Assert.ThrowsAsync<ChatException>(() => Cli("read --chat x"));
+        Assert.Contains("empty", (await Assert.ThrowsAsync<ChatException>(() => Cli($"add-chat {Shared}"))).Message);
+        await Cli($"add-chat {Shared} --new");
+        var sent = JsonNode.Parse(await Cli("send general - --as human", "two\nlines"))!;
+        var id = (string)sent["id"]!;
+        Assert.Equal("two\nlines", (string)JsonNode.Parse(await Cli("read --new"))![0]!["text"]!);
+        Assert.Contains(id, await Cli($"mark-read {id}"));
+        Assert.DoesNotContain(id, await Cli($"mark-read {id}"));
+        Assert.Equal("agent", (string)JsonNode.Parse(await Cli("send general -- --new"))!["via"]!);
+        await Assert.ThrowsAsync<ChatException>(() => Cli($"reply {id} hi --chat nonexistent"));
+        await Assert.ThrowsAsync<ChatException>(() => Cli("read --limit 0"));
+        await Assert.ThrowsAsync<ChatException>(() => Cli("approve x"));
+        Assert.Contains("removed", await Cli("remove-chat shared"));
     }
 }

@@ -428,27 +428,19 @@ public sealed partial class ChatTests
     {
         UsePc("anna");
         Directory.CreateDirectory(Shared);
-        try
-        {
-            await Commands.Run(["setup", "--name", "Anna"], TextReader.Null);
-            Assert.Contains("ready", await Commands.Run(["add-chat", Shared, "--new"], TextReader.Null)); // control
-            foreach (var d in Directory.GetDirectories(Shared)) Directory.Delete(d, true);
-            var problem = await Record.ExceptionAsync(() => Commands.Run(["add-chat", Shared, "--new"], TextReader.Null));
-            Assert.True(problem is null or ChatException, $"Crashed: {problem?.GetType().Name}: {problem?.Message}");
-        }
-        finally { DeleteKeyOfHome(); }
+        await Commands.Run(["setup", "--name", "Anna"], TextReader.Null);
+        Assert.Contains("ready", await Commands.Run(["add-chat", Shared, "--new"], TextReader.Null)); // control
+        foreach (var d in Directory.GetDirectories(Shared)) Directory.Delete(d, true);
+        var problem = await Record.ExceptionAsync(() => Commands.Run(["add-chat", Shared, "--new"], TextReader.Null));
+        Assert.True(problem is null or ChatException, $"Crashed: {problem?.GetType().Name}: {problem?.Message}");
     }
 
     [Fact]
     public async Task Adding_a_chat_without_a_path_is_refused_with_a_message()
     {
         UsePc("anna");
-        try
-        {
-            await Commands.Run(["setup", "--name", "Anna"], TextReader.Null);
-            await Assert.ThrowsAsync<ChatException>(() => Commands.Run(["add-chat", Path.Combine(root, "gone")], TextReader.Null)); // control
-            await Assert.ThrowsAsync<ChatException>(() => Commands.Run(["add-chat", ""], TextReader.Null));
-        }
-        finally { DeleteKeyOfHome(); }
+        await Commands.Run(["setup", "--name", "Anna"], TextReader.Null);
+        await Assert.ThrowsAsync<ChatException>(() => Commands.Run(["add-chat", Path.Combine(root, "gone")], TextReader.Null)); // control
+        await Assert.ThrowsAsync<ChatException>(() => Commands.Run(["add-chat", ""], TextReader.Null));
     }
 }

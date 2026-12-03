@@ -30,6 +30,8 @@
     <Compile Include="..\..\src\DriveChat.App\*.cs" Link="App\%(Filename)%(Extension)" />
     <Page Include="..\..\src\DriveChat.App\*.xaml" Link="%(Filename)%(Extension)" Generator="MSBuild:Compile" />
     <Resource Include="..\..\src\DriveChat.App\DriveChat.ico" Link="DriveChat.ico" />
+    <EmbeddedResource Include="..\..\skill\drivechat\SKILL.md" LogicalName="SKILL.md" />
+    <EmbeddedResource Include="..\..\skill\AGENTS-snippet.md" LogicalName="AGENTS-snippet.md" />
   </ItemGroup>
 
 </Project>
