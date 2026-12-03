@@ -29,6 +29,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\DriveChat.App\*.cs" Link="App\%(Filename)%(Extension)" />
     <Page Include="..\..\src\DriveChat.App\*.xaml" Link="%(Filename)%(Extension)" Generator="MSBuild:Compile" />
+    <Resource Include="..\..\src\DriveChat.App\DriveChat.ico" Link="DriveChat.ico" />
   </ItemGroup>
 
 </Project>

@@ -4,7 +4,10 @@
         Title="DriveChat" Style="{StaticResource Dialog}" Width="540" ShowInTaskbar="True" WindowStartupLocation="CenterScreen"
         FocusManager.FocusedElement="{Binding ElementName=PersonName}">
   <StackPanel Margin="24">
-    <TextBlock Text="Welcome to DriveChat" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,18"/>
+    <DockPanel Margin="0,0,0,18">
+      <Image x:Name="AppIcon" Width="40" Height="40" Margin="0,0,14,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <TextBlock Text="Welcome to DriveChat" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </DockPanel>
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>

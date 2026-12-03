@@ -16,7 +16,7 @@
 
       <Border Background="{StaticResource Sidebar}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
         <DockPanel>
-          <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,0" MinHeight="{StaticResource FooterHeight}">
+          <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,0" MinHeight="35">
             <DockPanel VerticalAlignment="Center">
               <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="Settings_Click" ToolTip="Settings"
                       AutomationProperties.Name="Settings">
@@ -111,7 +111,7 @@
               </DockPanel>
             </Border>
 
-            <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,12" MinHeight="{StaticResource FooterHeight}">
+            <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,12" MinHeight="60">
               <StackPanel VerticalAlignment="Center">
                 <TextBlock x:Name="SendProblem" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Assertive"/>

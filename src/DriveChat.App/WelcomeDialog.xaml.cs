@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Media.Imaging;
+using System.Windows.Navigation;
 using DriveChat.Core;
 using Microsoft.Win32;
 
@@ -8,7 +10,13 @@ public partial class WelcomeDialog : Window
 {
     private Settings? saved;
 
-    private WelcomeDialog() => InitializeComponent();
+    private WelcomeDialog()
+    {
+        InitializeComponent();
+        // XAML would pick the smallest size in the icon file and blur it.
+        var icon = new Uri(BaseUriHelper.GetBaseUri(this), "DriveChat.ico");
+        AppIcon.Source = BitmapDecoder.Create(icon, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.MaxBy(f => f.PixelWidth);
+    }
 
     /// <summary>The saved settings, or null when closed.</summary>
     public static Settings? Ask()

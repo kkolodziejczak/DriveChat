@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using DriveChat.App;
 using DriveChat.Core;
@@ -137,5 +138,38 @@ public sealed partial class ChatTests
         await sending;
         Assert.Equal(["old", "first", "hello"], chat.Read().Select(m => m.Text)); // control: it was sent
         Assert.NotEqual("hello", composer.Text);
+    });
+
+    [Fact]
+    public Task Status_line_is_lower_than_the_message_box_and_keeps_long_text_inside() => OnUi(() =>
+    {
+        var window = new MainWindow(Settings.Create("Anna", "anna", []));
+        var content = (FrameworkElement)window.Content;
+        var status = Field<TextBlock>(window, "StatusText");
+        var footer = (Border)((DockPanel)status.Parent).Parent;
+
+        foreach (var text in new[] { "Folder connected", "Folder connected, 12 not readable yet" })
+        {
+            status.Text = text;
+            content.Measure(new Size(760, 430));
+            content.Arrange(new Rect(0, 0, 760, 430));
+            Assert.Equal(35, footer.ActualHeight, 0.5);
+            Assert.True(status.ActualHeight <= footer.ActualHeight - 1);
+        }
+    });
+
+    [Fact]
+    public Task Welcome_shows_the_icon_sharp() => OnUi(() =>
+    {
+        var dialog = (WelcomeDialog)Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
+        var content = (FrameworkElement)dialog.Content;
+        content.Measure(new Size(540, 500));
+        content.Arrange(new Rect(0, 0, 540, 500));
+        var icon = Images(dialog).Single();
+        Assert.Equal(40, icon.ActualWidth);
+        Assert.True(((BitmapSource)icon.Source).PixelWidth >= 120); // 300% scaling
+
+        static IEnumerable<Image> Images(DependencyObject parent) => LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>()
+            .SelectMany(c => c is Image image ? [image] : Images(c));
     });
 }
