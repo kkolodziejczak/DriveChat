@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -10,7 +11,7 @@ public enum Via
     [JsonStringEnumMemberName("agent")] Agent,
 }
 
-/// <summary>One immutable file in the shared folder.</summary>
+/// <summary>What a message file says. Team and channel are signed, so a file cannot be moved elsewhere.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(Post), "post")]
 [JsonDerivedType(typeof(Edit), "edit")]
@@ -25,21 +26,23 @@ public abstract record ChatEvent
         RespectNullableAnnotations = true,
     };
 
-    public required Guid Id { get; init; }
+    public required string Team { get; init; }
+    public required string Channel { get; init; }
     public required string Sender { get; init; }
     public required string SenderName { get; init; }
     public required Via Via { get; init; }
     public required DateTimeOffset SentAt { get; init; }
+    public Guid Nonce { get; init; } = Guid.NewGuid(); // keeps two equal messages apart
 
     public string ToJson() => JsonSerializer.Serialize(this, Options);
 
     /// <summary>Anyone can write to the shared folder, so content that breaks the format is rejected here.</summary>
-    public static ChatEvent? Parse(string json, Guid expectedId)
+    public static ChatEvent? Parse(byte[] payload)
     {
         try
         {
-            var parsed = JsonSerializer.Deserialize<ChatEvent>(json, Options);
-            return parsed is not null && parsed.Id == expectedId && Names.IsValid(parsed.Sender) && Enum.IsDefined(parsed.Via)
+            var parsed = JsonSerializer.Deserialize<ChatEvent>(Encoding.UTF8.GetString(payload), Options);
+            return parsed is not null && Names.IsValid(parsed.Sender) && Names.IsValid(parsed.Channel) && Enum.IsDefined(parsed.Via)
                 && parsed.SenderName.Length is > 0 and <= 80 && parsed.HasValidContent ? parsed : null;
         }
         catch (JsonException) { return null; }
@@ -70,3 +73,5 @@ public sealed record Delete : ChatEvent
     public required Guid Target { get; init; }
     protected override bool HasValidContent => true;
 }
+
+public sealed record SignedEvent(Guid Id, string KeyId, ChatEvent Content);

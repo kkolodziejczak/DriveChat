@@ -59,7 +59,7 @@ public partial class MainWindow : Window
         await chatGate.WaitAsync();
         try
         {
-            return await Task.Run(() => action(chat ??= new Chat(settings)));
+            return await Task.Run(() => action(chat ??= new Chat(settings, IdentityKey.OfThisPc(Settings.KeyName))));
         }
         catch (Exception e) when (e is ChatException or IOException or UnauthorizedAccessException)
         {

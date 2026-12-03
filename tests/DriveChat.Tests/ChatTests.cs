@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using DriveChat.Core;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -10,15 +11,36 @@ public sealed class ChatTests : IDisposable
     private readonly List<Chat> opened = [];
     private string Shared => Path.Combine(root, "shared");
 
-    /// <summary>A PC with its own local state and, optionally, its own copy of the shared folder.</summary>
+    private readonly Dictionary<string, ECParameters> keys = [];
+    private Chat? owner;
+
+    /// <summary>A trusted person's PC with its own local state and, optionally, its own copy of the shared folder.</summary>
     private Chat Pc(string handle, string? folder = null)
     {
-        Environment.SetEnvironmentVariable("DRIVECHAT_HOME", Path.Combine(root, "home-" + handle));
+        var isNewPerson = !keys.ContainsKey(handle);
+        var chat = Stranger(handle, folder);
+        if (isNewPerson && chat != owner) owner!.Vouch(owner.People().Single(p => p.Handle == handle).RequestId);
+        return chat;
+    }
+
+    /// <summary>Someone who asked to join, but whom nobody vouched for yet. The first one starts the team.</summary>
+    private Chat Stranger(string handle, string? folder = null, Invite? invite = null, string? pc = null)
+    {
+        Environment.SetEnvironmentVariable("DRIVECHAT_HOME", Path.Combine(root, "home-" + (pc ?? handle)));
         Directory.CreateDirectory(folder ?? Shared);
+        if (!keys.TryGetValue(pc ?? handle, out var parameters))
+        {
+            using var fresh = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            keys[pc ?? handle] = parameters = fresh.ExportParameters(true);
+        }
+        var key = new IdentityKey(ECDsa.Create(parameters));
         var settings = Settings.Create(folder ?? Shared, handle.ToUpperInvariant(), handle);
+        settings = owner is null ? settings.StartTeam(key) : settings with { Team = owner.Me.Team };
         settings.Save();
-        var chat = new Chat(settings);
+        var chat = new Chat(settings, key);
         opened.Add(chat);
+        owner ??= chat;
+        chat.RequestTrust(invite);
         return chat;
     }
 
@@ -101,17 +123,18 @@ public sealed class ChatTests : IDisposable
     {
         var offlineCopy = Path.Combine(root, "offline-copy");
         var ben = PcWithChannel("ben", "general");
-        var anna = Pc("anna", offlineCopy);
+        var anna = Stranger("anna", offlineCopy);
         anna.CreateChannel("general");
         var late = anna.Send(Via.Human, "general", "written offline").Id;
         var newer = ben.Send(Via.Human, "general", "newer").Id;
         ben.MarkRead(Via.Agent, [newer]);
-        foreach (var file in MessageFiles(offlineCopy))
+        foreach (var file in Directory.GetFiles(offlineCopy, "*.json", SearchOption.AllDirectories))
         {
             var synced = Path.Combine(Shared, Path.GetRelativePath(offlineCopy, file));
             Directory.CreateDirectory(Path.GetDirectoryName(synced)!);
             File.Copy(file, synced);
         }
+        ben.Vouch(ben.People().Single(p => p.Handle == "anna").RequestId);
         Assert.Equal(late, Assert.Single(ben.ReadNew(Via.Agent)).Id);
         Assert.Equal([late, newer], ben.Read("general").Select(m => m.Id));
     }
@@ -132,14 +155,13 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
-    public void Delete_file_under_another_handle_is_ignored()
+    public void Delete_signed_by_someone_else_is_ignored()
     {
         var anna = PcWithChannel("anna", "general");
         var id = anna.Send(Via.Human, "general", "stay").Id;
-        new SharedFolder(Shared).Write("general", new Delete
-        {
-            Id = Guid.CreateVersion7(), Sender = "ben", SenderName = "Ben", Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Target = id,
-        });
+        var ben = Pc("ben");
+        ForgeAs("ben", new Delete { Team = anna.Me.Team, Channel = "general", Sender = "anna", SenderName = "ANNA", Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Target = id });
+        Assert.Single(ben.Read("general"));
         Assert.Single(anna.Read("general"));
     }
 
@@ -147,10 +169,7 @@ public sealed class ChatTests : IDisposable
     [InlineData("{")]
     [InlineData("null")]
     [InlineData("{\"kind\":\"nope\"}")]
-    [InlineData("{\"id\":\"ID\"}")]
-    [InlineData("{\"kind\":\"post\",\"id\":\"ID\",\"sender\":null,\"senderName\":\"A\",\"via\":\"human\",\"sentAt\":\"2026-01-01T00:00:00Z\",\"text\":\"x\"}")]
-    [InlineData("{\"kind\":\"post\",\"id\":\"ID\",\"sender\":\"../x\",\"senderName\":\"A\",\"via\":\"human\",\"sentAt\":\"2026-01-01T00:00:00Z\",\"text\":\"x\"}")]
-    [InlineData("{\"kind\":\"post\",\"id\":\"ID\",\"sender\":\"a\",\"senderName\":\"A\",\"via\":7,\"sentAt\":\"2026-01-01T00:00:00Z\",\"text\":\"x\"}")]
+    [InlineData("{\"payload\":\"AA==\",\"key\":\"AA==\",\"signature\":\"AA==\"}")]
     public void Broken_file_is_counted_and_does_not_hide_good_messages(string json)
     {
         var anna = PcWithChannel("anna", "general");
@@ -254,5 +273,217 @@ public sealed class ChatTests : IDisposable
         await Task.Delay(300);
         anna.Send(Via.Human, "general", "wake");
         Assert.Equal("wake", Assert.Single(await waiting).Text);
+    }
+
+    private SignedFile ForgeAs(string pc, ChatEvent content)
+    {
+        using var key = new IdentityKey(ECDsa.Create(keys[pc]));
+        var file = SignedFile.Sign(key, content.ToJson());
+        new SharedFolder(Shared).WriteEvent(file, content);
+        return file;
+    }
+
+    private Post PostAs(string sender, string channel = "general") =>
+        new() { Team = owner!.Me.Team, Channel = channel, Sender = sender, SenderName = sender, Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Text = "forged" };
+
+    private TrustLevel LevelSeenBy(Chat viewer, string handle) => viewer.People().Single(p => p.Handle == handle).Trust;
+
+    [Fact]
+    public void Changed_message_file_is_refused()
+    {
+        var anna = PcWithChannel("anna", "general");
+        var ben = Pc("ben");
+        anna.Send(Via.Human, "general", "pay 10");
+        var path = Assert.Single(MessageFiles(Shared));
+        var wire = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        var text = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String((string)wire["payload"]!)).Replace("pay 10", "pay 99");
+        wire["payload"] = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text));
+        File.WriteAllText(path, wire.ToJsonString());
+        Assert.Empty(ben.Read("general"));
+        Assert.Equal(1, ben.Unreadable);
+        Assert.Single(anna.Read("general")); // she keeps the original she already has
+    }
+
+    [Fact]
+    public void Message_copied_to_another_channel_is_refused()
+    {
+        var anna = PcWithChannel("anna", "general");
+        anna.CreateChannel("secret");
+        anna.Send(Via.Human, "general", "x");
+        var path = Assert.Single(MessageFiles(Shared));
+        File.Copy(path, Path.Combine(Shared, "channels", "secret", Path.GetFileName(path)));
+        Assert.Empty(Pc("ben").Read("secret"));
+    }
+
+    [Fact]
+    public void Trusted_person_cannot_write_as_someone_else()
+    {
+        PcWithChannel("anna", "general");
+        Pc("ben");
+        var cara = Pc("cara");
+        ForgeAs("ben", PostAs("anna"));
+        Assert.Equal(TrustLevel.NotVerified, Assert.Single(cara.Read("general")).Trust);
+        Assert.Empty(cara.ReadNew(Via.Agent));
+    }
+
+    [Fact]
+    public void Stranger_is_shown_to_people_as_not_verified_but_never_reaches_agents_until_vouched()
+    {
+        var anna = PcWithChannel("anna", "general");
+        var ben = Pc("ben");
+        var zed = Stranger("zed");
+        var id = zed.Send(Via.Human, "general", "@ben hi").Id;
+        Assert.Equal(TrustLevel.NotVerified, Assert.Single(ben.ReadNew(Via.Human)).Trust);
+        Assert.Empty(ben.ReadNew(Via.Agent));
+        Assert.Empty(ben.Search(Via.Agent, "hi"));
+        Assert.Throws<ChatException>(() => ben.MarkRead(Via.Agent, [id]));
+        ben.Vouch(ben.People().Single(p => p.Handle == "zed").RequestId);
+        Assert.Single(ben.ReadNew(Via.Agent));
+        Assert.Equal("ben", anna.People().Single(p => p.Handle == "zed").AddedBy);
+    }
+
+    [Fact]
+    public void Stranger_cannot_vouch_for_anyone()
+    {
+        var anna = PcWithChannel("anna", "general");
+        var zed = Stranger("zed");
+        Assert.Throws<ChatException>(() => zed.Vouch(zed.People().Single(p => p.Handle == "zed").RequestId));
+        using var key = new IdentityKey(ECDsa.Create(keys["zed"]));
+        var request = anna.People().Single(p => p.Handle == "zed").RequestId;
+        new SharedFolder(Shared).WriteTrust(SignedFile.Sign(key, new Vouch { Team = anna.Me.Team, At = DateTimeOffset.MinValue, RequestId = request, AsOwner = true }.ToJson()));
+        Assert.Equal(TrustLevel.NotVerified, LevelSeenBy(anna, "zed"));
+    }
+
+    [Fact]
+    public void Invite_joins_a_person_without_comparing_codes_and_works_once()
+    {
+        var anna = PcWithChannel("anna", "general");
+        var invite = Invite.Parse($"Hello!\n1. Paste this: {anna.CreateInvite()}.\n");
+        var zed = Stranger("zed", invite: invite);
+        Stranger("mallory", invite: new Invite(invite.Team, new byte[16]));
+        Assert.Equal("zed", Assert.Single(anna.AcceptInvited()).Handle);
+        Assert.Equal(TrustLevel.Member, LevelSeenBy(zed, "zed"));
+        Stranger("thief", invite: invite);
+        Assert.Empty(anna.AcceptInvited());
+        Assert.Equal(TrustLevel.NotVerified, LevelSeenBy(anna, "thief"));
+    }
+
+    [Fact]
+    public void Invite_proof_copied_from_the_folder_does_not_work_for_another_key()
+    {
+        var anna = PcWithChannel("anna", "general");
+        var invite = anna.CreateInvite();
+        Stranger("zed", invite: invite);
+        var proof = invite.ProofFor(anna.People().Single(p => p.Handle == "zed").KeyId, "zed", "ZED");
+        using var key = new IdentityKey(ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        new SharedFolder(Shared).WriteTrust(SignedFile.Sign(key, new Request { Team = anna.Me.Team, At = DateTimeOffset.MinValue, Handle = "zed", Name = "ZED", Proof = proof }.ToJson()));
+        var accepted = Assert.Single(anna.AcceptInvited());
+        Assert.NotEqual(key.Id, accepted.KeyId);
+    }
+
+    [Fact]
+    public void Owner_gone_members_still_invite_and_second_owner_still_removes()
+    {
+        var anna = PcWithChannel("anna", "general");
+        var ben = Pc("ben");
+        anna.Vouch(anna.People().Single(p => p.Handle == "ben").RequestId, asOwner: true);
+        var cara = Pc("cara");
+        anna.Dispose(); // anna leaves for good
+        var dan = Stranger("dan", invite: cara.CreateInvite());
+        Assert.Single(cara.AcceptInvited());
+        var eve = Stranger("eve", invite: dan.CreateInvite());
+        Assert.Single(dan.AcceptInvited());
+        Assert.Equal(TrustLevel.Member, LevelSeenBy(ben, "eve"));
+        ben.Remove(ben.People().Single(p => p.Handle == "eve").KeyId);
+        Assert.Equal(TrustLevel.Removed, LevelSeenBy(cara, "eve"));
+        ben.Vouch(ben.People().Single(p => p.Handle == "cara").RequestId, asOwner: true);
+        Assert.Equal(TrustLevel.Owner, LevelSeenBy(cara, "cara"));
+    }
+
+    [Fact]
+    public void Removed_device_keeps_its_old_messages_but_cannot_add_or_backdate()
+    {
+        var anna = PcWithChannel("anna", "general");
+        var ben = Pc("ben");
+        var old = ben.Send(Via.Human, "general", "before").Id;
+        var dan = Stranger("dan", invite: ben.CreateInvite());
+        ben.AcceptInvited();
+        anna.Read();
+        anna.Remove(anna.People().Single(p => p.Handle == "ben").KeyId);
+        ForgeAs("ben", PostAs("ben") with { SentAt = DateTimeOffset.UtcNow.AddDays(-9) });
+        ForgeAs("ben", PostAs("ben"));
+        var cara = Pc("cara");
+        Assert.Equal(old, Assert.Single(cara.ReadTrusted("general")).Id);
+        Assert.Equal(2, cara.Read("general").Count(m => m.Trust == TrustLevel.Removed));
+        Assert.Equal(TrustLevel.Member, LevelSeenBy(cara, "dan")); // people invited earlier stay
+        Assert.Throws<ChatException>(() => ben.CreateInvite());
+    }
+
+    [Fact]
+    public void Owners_cannot_remove_the_owner_above_them_and_members_remove_nobody()
+    {
+        var anna = PcWithChannel("anna", "general");
+        var ben = Pc("ben");
+        var cara = Pc("cara");
+        anna.Vouch(anna.People().Single(p => p.Handle == "ben").RequestId, asOwner: true);
+        Assert.Throws<ChatException>(() => ben.Remove(anna.People().Single(p => p.Handle == "anna").KeyId));
+        Assert.Throws<ChatException>(() => cara.Remove(anna.People().Single(p => p.Handle == "ben").KeyId));
+        anna.Remove(anna.People().Single(p => p.Handle == "ben").KeyId);
+        Assert.Equal(TrustLevel.Removed, LevelSeenBy(cara, "ben"));
+    }
+
+    [Fact]
+    public void Member_cannot_put_another_key_on_someone_elses_handle_but_that_person_can()
+    {
+        var anna = PcWithChannel("anna", "general");
+        var ben = Pc("ben");
+        var cara = Pc("cara");
+        var laptop = Stranger("ben", pc: "ben-laptop", invite: ben.CreateInvite());
+        var request = cara.People().Single(p => p.KeyId != ben.People().Single(q => q.Handle == "ben" && q.Trust == TrustLevel.Member).KeyId && p.Handle == "ben").RequestId;
+        Assert.Throws<ChatException>(() => cara.Vouch(request));
+        Assert.Single(ben.AcceptInvited());
+        var id = ben.Send(Via.Human, "general", "from the desktop").Id;
+        laptop.Edit(Via.Human, id, "from the laptop");
+        Assert.Equal("from the laptop", Assert.Single(anna.ReadTrusted("general")).Text);
+    }
+
+    [Fact]
+    public void Forged_second_key_on_a_members_handle_never_becomes_trusted()
+    {
+        var anna = PcWithChannel("anna", "general");
+        Pc("cara");
+        Pc("ben");
+        Stranger("ben", pc: "fake-ben");
+        using var caraKey = new IdentityKey(ECDsa.Create(keys["cara"]));
+        var fake = anna.People().Single(p => p.Handle == "ben" && p.Trust == TrustLevel.NotVerified);
+        new SharedFolder(Shared).WriteTrust(SignedFile.Sign(caraKey, new Vouch { Team = anna.Me.Team, At = DateTimeOffset.MinValue, RequestId = fake.RequestId }.ToJson()));
+        Assert.Equal([TrustLevel.NotVerified, TrustLevel.Member], anna.People().Where(p => p.Handle == "ben").Select(p => p.Trust).Order());
+    }
+
+    [Fact]
+    public void Team_folder_is_found_from_the_invite()
+    {
+        var anna = PcWithChannel("anna", "general");
+        Assert.Equal(Shared, TeamFolders.Find(anna.CreateInvite().Team, [root]));
+        Assert.Null(TeamFolders.Find(new string('0', 64), [root]));
+    }
+
+    [Fact]
+    public void Key_of_this_pc_is_stable_and_signs()
+    {
+        var name = "DriveChat-test-" + Guid.NewGuid();
+        try
+        {
+            using var first = IdentityKey.OfThisPc(name);
+            using var again = IdentityKey.OfThisPc(name);
+            Assert.Equal(first.Id, again.Id);
+            var file = SignedFile.Sign(again, "x");
+            Assert.NotNull(SignedFile.Verify(file.ToJson(), file.Id));
+        }
+        finally
+        {
+            foreach (var provider in new[] { new CngProvider("Microsoft Platform Crypto Provider"), CngProvider.MicrosoftSoftwareKeyStorageProvider })
+                if (CngKey.Exists(name, provider)) CngKey.Open(name, provider).Delete();
+        }
     }
 }

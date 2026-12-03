@@ -8,6 +8,7 @@ public static class Commands
     public const string Help = """
         drivechat setup --folder <path> --name <name> --handle <handle>
         drivechat whoami
+        drivechat people
         drivechat channels
         drivechat create-channel <name>
         drivechat read [--channel <name>] [--new] [--mentions] [--limit <n>]     (default limit 50: the newest, or with --new the oldest)
@@ -45,6 +46,7 @@ public static class Commands
         switch (line.Command)
         {
             case "whoami": line.RequireNothingElse(0); return Json.Of(chat.Me);
+            case "people": line.RequireNothingElse(0); return Json.Of(chat.People());
             case "channels": line.RequireNothingElse(0); return Json.Of(chat.Channels());
             case "create-channel":
                 line.RequireNothingElse(1);
@@ -66,7 +68,7 @@ public static class Commands
             {
                 var (channel, limit) = (line.Option("--channel"), line.Number("--limit", 50));
                 line.RequireNothingElse(1);
-                return Json.Of(chat.Search(line.Positional(0), channel).TakeLast(limit));
+                return Json.Of(chat.Search(via, line.Positional(0), channel).TakeLast(limit));
             }
             case "send": line.RequireNothingElse(2); return Json.Of(chat.Send(via, line.Positional(0), Text(1)));
             case "reply": line.RequireNothingElse(2); return Json.Of(chat.Reply(via, line.Id(0), Text(1)));
@@ -82,12 +84,14 @@ public static class Commands
         string Text(int index) => line.Positional(index) is var text && text == "-" ? input.ReadToEnd() : text;
     }
 
-    public static Chat OpenChat() => new(Settings.Load()
-        ?? throw new ChatException("DriveChat is not set up. Open the DriveChat window, or run: drivechat setup --folder <path> --name <name> --handle <handle>"));
+    public static Chat OpenChat() => new(LoadSettings(), IdentityKey.OfThisPc(Settings.KeyName));
+
+    private static Settings LoadSettings() => Settings.Load()
+        ?? throw new ChatException("DriveChat is not set up. Open the DriveChat window, or run: drivechat setup --folder <path> --name <name> --handle <handle>");
 
     public static IEnumerable<Message> Select(this Chat chat, Via via, string? channel, bool onlyNew, bool onlyMentions, int limit)
     {
-        var messages = onlyNew ? chat.ReadNew(via, channel) : chat.Read(channel);
+        var messages = onlyNew ? chat.ReadNew(via, channel) : via == Via.Agent ? chat.ReadTrusted(channel) : chat.Read(channel);
         var chosen = messages.Where(m => !onlyMentions || m.Mentions(chat.Me.Handle));
         // Oldest first for new messages, so a backlog is worked through in order instead of skipped.
         return onlyNew ? chosen.Take(limit) : chosen.TakeLast(limit);

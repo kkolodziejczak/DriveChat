@@ -27,6 +27,9 @@ internal sealed class ChatTools(Chat chat)
     [McpServerTool(Name = "whoami", ReadOnly = true), Description("The owner's name, @handle and shared folder.")]
     public string WhoAmI() => Run(() => chat.Me);
 
+    [McpServerTool(Name = "people", ReadOnly = true), Description("Who is in the team and who added them.")]
+    public string People() => Run(chat.People);
+
     [McpServerTool(Name = "channels", ReadOnly = true), Description("List channels.")]
     public string Channels() => Run(chat.Channels);
 
@@ -51,7 +54,7 @@ internal sealed class ChatTools(Chat chat)
     }
 
     [McpServerTool(Name = "search", ReadOnly = true), Description("Search message history.")]
-    public string Search(string text, string? channel = null, int limit = 50) => Run(() => chat.Search(text, channel).TakeLast(limit));
+    public string Search(string text, string? channel = null, int limit = 50) => Run(() => chat.Search(Via.Agent, text, channel).TakeLast(limit));
 
     [McpServerTool(Name = "send"), Description("Post a message as the owner's agent.")]
     public string Send(string channel, string text) => Run(() => chat.Send(Via.Agent, channel, text));
