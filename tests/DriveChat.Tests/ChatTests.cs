@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using DriveChat.Cli;
 using DriveChat.Core;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -397,7 +398,7 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
-    public void Handle_in_use_cannot_be_taken_over_even_with_a_backdated_approval()
+    public void Known_handle_cannot_be_taken_over_even_with_a_backdated_approval()
     {
         Pc("anna");
         Pc("ben");
@@ -457,7 +458,55 @@ public sealed class ChatTests : IDisposable
         Assert.Equal(before, Directory.GetFiles(Path.Combine(Shared, "trust")).Length);
     }
 
+    [Fact]
+    public void Going_back_to_an_earlier_handle_asks_again()
+    {
+        var anna = Pc("anna");
+        Stranger("zed");
+        Stranger("zed-two", pc: "zed");
+        Stranger("zed");
+        Assert.Equal("zed", Assert.Single(anna.Waiting()).Handle);
+    }
+
     // Chat folders
+
+    [Fact]
+    public void Missing_folder_is_not_called_full()
+    {
+        using var key = KeyOf("anna");
+        var gone = Path.Combine(root, "gone");
+        Assert.Contains("not found", Assert.Throws<ChatException>(() => Settings.Create("Anna", "anna").WithChat(gone, key, startNew: true)).Message);
+    }
+
+    [Fact]
+    public void Programs_can_save_settings_at_once()
+    {
+        UsePc("anna");
+        var settings = Settings.Create("Anna", "anna");
+        Parallel.For(0, 40, new ParallelOptions { MaxDegreeOfParallelism = 8 }, _ => settings.Save());
+        Assert.Equal("anna", Settings.Load()!.Handle);
+        Assert.Single(Directory.GetFiles(Settings.Home));
+    }
+
+    [Fact]
+    public void Same_request_written_twice_is_one_request()
+    {
+        var anna = Pc("anna");
+        var request = new JoinRequest { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, Handle = "zed", Name = "Zed" };
+        ForgeAs("zed", request);
+        ForgeAs("zed", request);
+        Assert.Single(anna.Waiting());
+    }
+
+    [Fact]
+    public void Joining_keeps_a_folder_on_this_device_that_was_set_to_online_only()
+    {
+        Pc("anna");
+        var channels = Path.Combine(Shared, "channels");
+        File.SetAttributes(channels, File.GetAttributes(channels) | (FileAttributes)0x00100000);
+        new SharedFolder(Shared).KeepOnThisDevice();
+        Assert.Equal((FileAttributes)0x00080000, File.GetAttributes(channels) & (FileAttributes)0x00180000);
+    }
 
     [Fact]
     public void Folder_with_other_files_is_refused_and_left_alone()
@@ -634,6 +683,34 @@ public sealed class ChatTests : IDisposable
             Assert.Single(ids.Distinct());
         }
         finally { DeleteKeys(name); }
+    }
+
+    private static async Task<string> Cli(string line, string input = "") => await Commands.Run(line.Split(' '), new StringReader(input));
+
+    [Fact]
+    public async Task Commands_start_a_chat_send_read_and_claim()
+    {
+        UsePc("anna");
+        Directory.CreateDirectory(Shared);
+        try
+        {
+            await Cli("setup --name Anna --handle anna");
+            Assert.Contains("No chat is added yet", (await Assert.ThrowsAsync<ChatException>(() => Cli("people"))).Message);
+            await Assert.ThrowsAsync<ChatException>(() => Cli("read --chat x"));
+            Assert.Contains("empty", (await Assert.ThrowsAsync<ChatException>(() => Cli($"add-chat {Shared}"))).Message);
+            await Cli($"add-chat {Shared} --new");
+            var sent = JsonNode.Parse(await Cli("send general - --as human", "two\nlines"))!;
+            var id = (string)sent["id"]!;
+            Assert.Equal("two\nlines", (string)JsonNode.Parse(await Cli("read --new"))![0]!["text"]!);
+            Assert.Contains(id, await Cli($"mark-read {id}"));
+            Assert.DoesNotContain(id, await Cli($"mark-read {id}"));
+            Assert.Equal("agent", (string)JsonNode.Parse(await Cli("send general -- --new"))!["via"]!);
+            await Assert.ThrowsAsync<ChatException>(() => Cli($"reply {id} hi --chat nonexistent"));
+            await Assert.ThrowsAsync<ChatException>(() => Cli("read --limit 0"));
+            await Assert.ThrowsAsync<ChatException>(() => Cli("approve x"));
+            Assert.Contains("removed", await Cli("remove-chat shared"));
+        }
+        finally { DeleteKeys("DriveChat-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Settings.Home.ToUpperInvariant())))[..12]); }
     }
 
     private static void DeleteKeys(string name)

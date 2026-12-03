@@ -28,7 +28,7 @@ Append [skill/AGENTS-snippet.md](skill/AGENTS-snippet.md) to your global agent i
 
 - Every message, edit, deletion, join request and approval is one signed file that never changes, so OneDrive never has to merge.
 - Each PC has one key, in its security chip where there is one. Messages count only from keys that the founder, or someone approved through the founder, approved.
-- A handle belongs to the first key this PC saw approved for it. A second PC of the same person is approved from their first.
+- A handle belongs to the first key this PC saw approved for it. An approved person could forge a rival for someone's handle, which only PCs that join later would believe; the forged approval carries their signature. A second PC of the same person is approved from their first.
 - Each PC keeps the whole history in `%LOCALAPPDATA%\DriveChat`, so deleted files do not remove messages already received.
 - Waiting hides messages only in DriveChat. Everyone the folder is shared with can open its files, so sharing is the real lock.
 - Delivery takes as long as OneDrive needs, usually seconds to minutes.

@@ -6,14 +6,14 @@ $cli = Join-Path $target 'Cli'
 $links = 'Desktop', 'Programs' | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) 'DriveChat.lnk' }
 $skills = '.claude', '.codex' | ForEach-Object { Join-Path $HOME $_ } | Where-Object { Test-Path $_ } | ForEach-Object { Join-Path $_ 'skills\drivechat' }
 
-$running = Get-Process -Name DriveChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$target\*" }
+$running = Get-Process -Name DriveChat -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$target\", [StringComparison]::OrdinalIgnoreCase) }
 if ($running) { throw 'DriveChat or an agent using it is running. Close it and try again.' }
 
 function Set-UserPath([bool]$Present) {
     # Read without expanding, so entries such as %USERPROFILE% stay as they are.
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
     $old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-    $entries = @($old -split ';' | Where-Object { $_ -and $_ -ne $cli })
+    $entries = @($old -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $cli })
     if ($Present) { $entries += $cli }
     if (($entries -join ';') -ne $old) {
         $kind = if ($key.GetValueNames() -contains 'Path') { $key.GetValueKind('Path') } else { 'ExpandString' }
@@ -24,7 +24,7 @@ function Set-UserPath([bool]$Present) {
     $key.Dispose()
 }
 
-if (-not $Uninstall -and -not ((Test-Path -LiteralPath "$PSScriptRoot\App\DriveChat.exe") -and (Test-Path -LiteralPath "$PSScriptRoot\Cli\drivechat.exe"))) {
+if (-not $Uninstall -and -not ((Test-Path -LiteralPath "$PSScriptRoot\App\DriveChat.exe") -and (Test-Path -LiteralPath "$PSScriptRoot\Cli\drivechat.exe") -and (Test-Path -LiteralPath "$PSScriptRoot\skill\drivechat\SKILL.md"))) {
     throw 'Unzip the whole DriveChat folder first.'
 }
 if (Test-Path $target) { Remove-Item $target -Recurse -Force }

@@ -59,10 +59,10 @@ public partial class MainWindow : Window
     private async Task Refresh()
     {
         if (chatGate.CurrentCount == 0) return; // busy: the next tick refreshes
-        var (seen, before) = (IsActive ? open : null, shown);
+        var (seen, before, used) = (IsActive ? open : null, shown, settings);
         var views = await Try<IReadOnlyList<ChatView>>(all => all.All
             .Select(c => View(c, seen?.Chat == c.Place ? seen.Channel : null, before.FirstOrDefault(v => v.Place == c.Place))).ToList(), ShowBanner);
-        if (views is not null) Show(views);
+        if (views is not null && ReferenceEquals(used, settings)) Show(views); // else the chats changed meanwhile
     }
 
     private static ChatView View(Chat chat, string? seenChannel, ChatView? before)
@@ -314,7 +314,10 @@ public partial class MainWindow : Window
             };
         }, ShowSendProblem);
         Composer.IsReadOnly = false;
-        if (sent is not null && open != place) drafts.Remove(place);
+        if (sent is not null && open != place)
+        {
+            if (sending is not Mode.Editing) drafts.Remove(place);
+        }
         else if (sent is not null)
         {
             if (sending is not Mode.Editing) Composer.Clear(); // leaving an edit brings the draft back

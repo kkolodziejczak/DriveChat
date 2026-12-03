@@ -66,7 +66,7 @@ public static class Commands
             "human" => Via.Human,
             var other => throw new ChatException($"--as must be agent or human, not '{other}'."),
         };
-        var chat = line.Option("--chat");
+        var chat = line.Command is "chats" or "reply" or "edit" or "delete" or "mark-read" ? null : line.Option("--chat");
         switch (line.Command)
         {
             case "chats": line.RequireNothingElse(0); return Json.Of(chats.Summaries());
@@ -125,7 +125,8 @@ public static class Commands
     }
 
     public static Chat OneChat(this ChatList chats, string? title) => title is not null ? chats.Named(title)
-        : chats.All is [var only] ? only : throw new ChatException($"Name the chat: {string.Join(", ", chats.All.Select(c => c.Title))}");
+        : chats.All is [var only] ? only
+        : chats.All.Count == 0 ? throw new ChatException("No chat is added yet.") : throw new ChatException($"Name the chat: {string.Join(", ", chats.All.Select(c => c.Title))}");
 
     public static IEnumerable<Message> Select(this ChatList chats, Via via, string? chat, string? channel, bool onlyNew, bool onlyMentions, int limit)
     {

@@ -44,7 +44,8 @@ public sealed class Chat : IDisposable
         lock (gate)
         {
             if (Me() is not null) return;
-            if (statements.Any(s => s.KeyId == key.Id && s.Content is JoinRequest r && r.Handle == settings.Handle && r.Name == settings.Name)) return;
+            var asked = statements.Where(s => s.KeyId == key.Id).Select(s => s.Content).OfType<JoinRequest>().LastOrDefault();
+            if (asked is not null && asked.Handle == settings.Handle && asked.Name == settings.Name) return;
             folder.KeepOnThisDevice();
             Publish(new JoinRequest { Team = Place.Team, At = DateTimeOffset.UtcNow, Handle = settings.Handle, Name = settings.Name });
         }

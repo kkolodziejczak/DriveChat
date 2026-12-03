@@ -41,7 +41,7 @@ public sealed class ChatList : IDisposable
     public Chat Named(string title) => All.FirstOrDefault(c => string.Equals(c.Title, title, StringComparison.OrdinalIgnoreCase))
         ?? throw new ChatException($"There is no chat '{title}'. Chats: {string.Join(", ", All.Select(c => c.Title))}");
 
-    public Chat At(ChatPlace place) => All.First(c => c.Place == place);
+    public Chat At(ChatPlace place) => All.FirstOrDefault(c => c.Place == place) ?? throw new ChatException("This chat was removed.");
 
     /// <summary>The named chat, or the only one that has the channel.</summary>
     public Chat ForChannel(string? chat, string channel)

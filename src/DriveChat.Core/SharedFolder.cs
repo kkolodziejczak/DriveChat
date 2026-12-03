@@ -12,6 +12,7 @@ public sealed class SharedFolder(string root)
     public const string FirstChannel = "general";
 
     private const int MaxFileBytes = 256 * 1024;
+    private const FileAttributes OnlineOnly = (FileAttributes)0x00100000;
     private const FileAttributes AlwaysKeepOnThisDevice = (FileAttributes)0x00080000;
     private readonly string channelsRoot = Path.Combine(root, "channels");
     private readonly string trustRoot = Path.Combine(root, "trust");
@@ -48,7 +49,7 @@ public sealed class SharedFolder(string root)
     public void KeepOnThisDevice()
     {
         foreach (var path in new[] { channelsRoot, trustRoot })
-            if (Directory.Exists(path)) File.SetAttributes(path, File.GetAttributes(path) | AlwaysKeepOnThisDevice);
+            if (Directory.Exists(path)) File.SetAttributes(path, (File.GetAttributes(path) & ~OnlineOnly) | AlwaysKeepOnThisDevice);
     }
 
     public void RequireTeam(string team)
@@ -94,10 +95,7 @@ public sealed class SharedFolder(string root)
     private static void Write(SignedFile file, string directory)
     {
         Directory.CreateDirectory(directory);
-        var final = Path.Combine(directory, $"{file.Id}.json");
-        var temporary = final + ".tmp"; // The rename publishes the whole message at once.
-        File.WriteAllText(temporary, file.ToJson());
-        File.Move(temporary, final, overwrite: false);
+        WholeFile.Create(Path.Combine(directory, $"{file.Id}.json"), file.ToJson());
     }
 
     /// <summary>Reads files not known yet. Conflict copies are skipped, because their names are not plain ids.</summary>

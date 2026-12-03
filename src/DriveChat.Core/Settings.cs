@@ -23,9 +23,9 @@ public sealed record Settings(string Name, string Handle, IReadOnlyList<ChatPlac
         if (!File.Exists(path))
         {
             Directory.CreateDirectory(Home);
-            File.WriteAllText(path, key.Id);
+            WholeFile.Create(path, key.Id);
         }
-        else if (File.ReadAllText(path) != key.Id)
+        if (File.ReadAllText(path) != key.Id)
         {
             key.Dispose();
             throw new ChatException("This PC's DriveChat key is not available right now. Restart Windows and try again.");
@@ -51,6 +51,7 @@ public sealed record Settings(string Name, string Handle, IReadOnlyList<ChatPlac
             FolderContents.Chat => shared.FindTeam() ?? throw new ChatException("This chat is still downloading. Try again when OneDrive has finished."),
             FolderContents.Empty when startNew => shared.StartChat(key),
             FolderContents.Empty => throw new ChatException("This folder is empty. Start a new chat there, or wait until OneDrive has downloaded the chat."),
+            FolderContents.Missing => throw new ChatException($"Folder not found: {folder}"),
             _ => throw new ChatException("This folder has other files in it. Choose a chat folder or an empty one."),
         };
         var place = new ChatPlace(folder, team);
@@ -87,9 +88,7 @@ public sealed record Settings(string Name, string Handle, IReadOnlyList<ChatPlac
     public void Save()
     {
         Directory.CreateDirectory(Home);
-        var temporary = FilePath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(this));
-        File.Move(temporary, FilePath, overwrite: true);
+        WholeFile.Replace(FilePath, JsonSerializer.Serialize(this));
     }
 
     private static string ShortHash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..12];
