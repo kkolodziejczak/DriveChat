@@ -433,6 +433,28 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public void Forged_removal_of_an_owner_by_someone_below_or_outside_is_ignored()
+    {
+        var anna = PcWithChannel("anna", "general");
+        foreach (var handle in new[] { "ben", "cara" })
+        {
+            Pc(handle);
+            anna.Vouch(anna.People().Single(p => p.Handle == handle).RequestId, asOwner: true);
+        }
+        Stranger("zed");
+        foreach (var signer in new[] { "ben", "cara", "zed" })
+        foreach (var subject in new[] { "anna", "ben", "cara" }.Where(s => s != signer))
+        {
+            using var key = new IdentityKey(ECDsa.Create(keys[signer]));
+            var remove = new Remove { Team = anna.Me.Team, At = DateTimeOffset.MinValue, Subject = anna.People().Single(p => p.Handle == subject).KeyId, Accepted = [] };
+            new SharedFolder(Shared).WriteTrust(SignedFile.Sign(key, remove.ToJson()));
+        }
+        Assert.Equal(TrustLevel.Owner, LevelSeenBy(anna, "anna"));
+        Assert.Equal(TrustLevel.Owner, LevelSeenBy(anna, "ben"));
+        Assert.Equal(TrustLevel.Owner, LevelSeenBy(anna, "cara"));
+    }
+
+    [Fact]
     public void Member_cannot_put_another_key_on_someone_elses_handle_but_that_person_can()
     {
         var anna = PcWithChannel("anna", "general");
