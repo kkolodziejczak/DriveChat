@@ -132,6 +132,43 @@ public sealed partial class ChatTests
         Assert.True(refused is ChatException, $"The edit was accepted and anna's agent sees {anna.ReadNew(Via.Agent).Count} new message(s).");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Agent_cannot_pass_the_reply_limit_by_changing_what_it_sent(bool delete)
+    {
+        Pc("anna");
+        var ben = Pc("ben");
+        var sent = Enumerable.Range(0, AgentLoopGuard.MaxRepliesPerWindow).Select(i => ben.Send(Via.Agent, "general", $"@anna {i}").Id).ToList();
+        Assert.Throws<ChatException>(() => ben.Send(Via.Agent, "general", "@anna more")); // control: the limit is reached
+        foreach (var id in sent)
+            if (delete) ben.Delete(Via.Agent, id);
+            else ben.Edit(Via.Agent, id, "no mention");
+        Assert.Throws<ChatException>(() => ben.Send(Via.Agent, "general", "@anna more"));
+    }
+
+    [Fact]
+    public void Message_that_reached_others_is_not_reported_as_failed()
+    {
+        var anna = Pc("anna");
+        var path = Settings.StatePathOf(anna.Place);
+        var ben = Pc("ben");
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using var failAtCommit = db.CreateCommand();
+            failAtCommit.CommandText = """
+                CREATE TABLE parent(id INTEGER PRIMARY KEY);
+                CREATE TABLE child(id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);
+                CREATE TRIGGER full AFTER INSERT ON files BEGIN INSERT INTO child VALUES(1); END;
+                """;
+            failAtCommit.ExecuteNonQuery();
+        }
+        Assert.Equal("once", anna.Send(Via.Human, "general", "once").Text);
+        Assert.Equal("once", Assert.Single(anna.Read()).Text);
+        Assert.Equal("once", Assert.Single(ben.Read()).Text);
+    }
+
     [Fact]
     public void Request_with_a_blank_name_is_refused()
     {

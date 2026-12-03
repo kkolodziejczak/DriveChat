@@ -171,11 +171,14 @@ public sealed class Chat : IDisposable
         {
             var me = RequireMe();
             var now = DateTimeOffset.UtcNow;
-            var inChannel = Read(channel);
-            if (via == Via.Agent) AgentLoopGuard.RequireAllowed(inChannel, text, replyTo, now);
+            if (via == Via.Agent) AgentLoopGuard.RequireAllowed(AsSent(channel), text, replyTo, now);
             return Find(Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo }));
         }
     }
+
+    /// <summary>Without edits and deletions, which must not make room for more replies.</summary>
+    private IReadOnlyList<Message> AsSent(string channel) =>
+        Timeline.Build(Title, events.Values.Where(e => e.Content is Post && e.Content.Channel == channel), CurrentTrust());
 
     public Message Edit(Via via, Guid id, string text)
     {
@@ -221,7 +224,7 @@ public sealed class Chat : IDisposable
         lock (gate)
         {
             var file = SignedFile.Sign(key, payload);
-            State().Add([file], () => write(file));
+            if (!State().Add([file], () => write(file))) Remember(file);
             Receive(State());
             return file.Id;
         }

@@ -43,14 +43,17 @@ public sealed class LocalState : IDisposable
             r => (r.GetInt64(0), SignedFile.ParseOwnCache(r.GetString(1)) ?? throw new ChatException("The local history is damaged.")), ("$r", received));
 
     /// <param name="publish">Runs after the files are stored and before that counts, so a failure of either leaves nothing behind.</param>
-    public void Add(IReadOnlyList<SignedFile> files, Action? publish = null)
+    /// <returns>False when they were published but could not be kept here; the next start reads them from the shared folder.</returns>
+    public bool Add(IReadOnlyList<SignedFile> files, Action? publish = null)
     {
-        if (files.Count == 0) return;
+        if (files.Count == 0) return true;
         using var transaction = db.BeginTransaction();
         foreach (var file in files)
             Execute("INSERT OR IGNORE INTO files(id, json) VALUES($id, $json)", ("$id", file.Id.ToString()), ("$json", file.ToJson()));
         publish?.Invoke();
-        transaction.Commit();
+        try { transaction.Commit(); }
+        catch (SqliteException) when (publish is not null) { return false; }
+        return true;
     }
 
     public IReadOnlySet<Guid> ReadBy(Via reader) =>
