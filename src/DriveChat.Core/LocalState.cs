@@ -21,6 +21,7 @@ public sealed class LocalState : IDisposable
                 CREATE TABLE IF NOT EXISTS read_marks(reader TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(reader, id));
                 CREATE TABLE IF NOT EXISTS ignored(id TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS joined(only INTEGER PRIMARY KEY CHECK(only = 1), at TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS asked(only INTEGER PRIMARY KEY CHECK(only = 1), name TEXT NOT NULL);
                 """);
             Execute("INSERT OR IGNORE INTO joined VALUES(1, $at)", ("$at", now.ToString("O")));
             JoinedAt = Query("SELECT at FROM joined", r => DateTimeOffset.Parse(r.GetString(0), CultureInfo.InvariantCulture)).Single();
@@ -68,6 +69,11 @@ public sealed class LocalState : IDisposable
         transaction.Commit();
         return marked;
     }
+
+    /// <summary>The name under which this PC last asked to join.</summary>
+    public string? AskedAs() => Query("SELECT name FROM asked", r => r.GetString(0)).SingleOrDefault();
+
+    public void RememberAsked(string name) => Execute("INSERT OR REPLACE INTO asked VALUES(1, $name)", ("$name", name));
 
     public void IgnoreRequest(Guid id) => Execute("INSERT OR IGNORE INTO ignored VALUES($id)", ("$id", id.ToString()));
 

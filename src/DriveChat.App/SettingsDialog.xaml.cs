@@ -48,11 +48,14 @@ public partial class SettingsDialog : Window
 
     private void SaveKeyFile_Click(object sender, RoutedEventArgs e)
     {
-        var saved = Settings.Load() ?? settings;
-        var picker = new SaveFileDialog { Title = "Save key file. Anyone who has it can write as you.", FileName = $"{saved.Handle}.drivechat-key", Filter = KeyFileFilter };
-        if (picker.ShowDialog(this) != true) return;
-        Problem.Text = "";
-        try { saved.SaveKeyFile(picker.FileName); }
+        try
+        {
+            var saved = Settings.Load() ?? settings;
+            var picker = new SaveFileDialog { Title = "Save key file. Anyone who has it can write as you.", FileName = $"{saved.Handle}.drivechat-key", Filter = KeyFileFilter };
+            if (picker.ShowDialog(this) != true) return;
+            Problem.Text = "";
+            saved.SaveKeyFile(picker.FileName);
+        }
         catch (Exception x) when (ChatException.IsShown(x)) { Problem.Text = x.Message; }
     }
 
@@ -82,7 +85,7 @@ public partial class SettingsDialog : Window
             // From disk, because the command line may have added chats while this was open.
             var chats = (Settings.Load() ?? settings).Chats.Except(removed).ToList();
             var changed = Settings.Create(PersonName.Text.Trim(), chats);
-            changed.RequireFreeName();
+            if (changed.Name != settings.Name) changed.RequireFreeName(); // a name kept is not taken from anyone
             changed.Save();
             settings = changed;
             DialogResult = true;

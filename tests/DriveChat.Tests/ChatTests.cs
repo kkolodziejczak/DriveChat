@@ -468,9 +468,25 @@ public sealed partial class ChatTests : IDisposable
         Assert.Contains("not found", Settings.Check("Zed", Path.Combine(root, "gone")).FolderProblem);
         Assert.Contains("full path", Settings.Check("Zed", "shared").FolderProblem);
         Assert.Contains("No spaces", Settings.Check("Zed Nowak", Shared).NameProblem);
-        Assert.Equal(before, Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories));
+        Assert.NotNull(Settings.Check("Zed", "C:\\bad\0folder").FolderProblem);
         Assert.Contains("already in this chat", Settings.Check("ANNA", Shared).NameProblem);
         Assert.Null(Settings.Check("Anna", empty).NameProblem); // taken only in the other chat
+        Assert.Equal(before, Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories)); // not even a key
+    }
+
+    [Theory]
+    [InlineData("bill", "biii")] // BILL and BIII
+    [InlineData("bill", "b1ll")]
+    [InlineData("bob", "b0b")]
+    public void Name_that_looks_like_a_taken_one_is_taken(string name, string lookAlike)
+    {
+        var anna = Pc("anna");
+        Pc(name);
+        var fake = Stranger(lookAlike, pc: "fake");
+        Assert.True(fake.IsMyNameTaken());
+        Assert.Contains("already used", Assert.Throws<ChatException>(() => anna.Approve(RequestOf(anna, lookAlike))).Message);
+        ForgeAs("anna", new Approval { Team = anna.Place.Team, At = DateTimeOffset.UtcNow, RequestId = RequestOf(anna, lookAlike) });
+        Assert.Null(fake.Me());
     }
 
     [Fact]
@@ -502,6 +518,26 @@ public sealed partial class ChatTests : IDisposable
         var zed = Stranger("zed");
         var before = Directory.GetFiles(Path.Combine(Shared, "trust")).Length;
         zed.AskToJoin();
+        Assert.Equal(before, Directory.GetFiles(Path.Combine(Shared, "trust")).Length);
+    }
+
+    [Fact]
+    public void Waiting_key_on_two_pcs_with_two_names_asks_once_for_each()
+    {
+        Pc("anna");
+        var desktop = Stranger("zed");
+        UsePc("zed-laptop");
+        var laptop = new Chat(Settings.Create("Zed2", [desktop.Place]), desktop.Place, KeyOf("zed"));
+        opened.Add(laptop);
+        laptop.AskToJoin();
+        var before = Directory.GetFiles(Path.Combine(Shared, "trust")).Length;
+        for (var round = 0; round < 3; round++)
+        {
+            UsePc("zed");
+            desktop.AskToJoin();
+            UsePc("zed-laptop");
+            laptop.AskToJoin();
+        }
         Assert.Equal(before, Directory.GetFiles(Path.Combine(Shared, "trust")).Length);
     }
 
@@ -815,11 +851,14 @@ public sealed partial class ChatTests : IDisposable
         UsePc("laptop");
         var good = File.ReadAllText(KeyFilePath);
         using var otherCurve = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        using var otherCurveOfTheSameSize = ECDsa.Create(ECCurve.NamedCurves.brainpoolP256r1);
         var file = JsonNode.Parse(good)!;
         foreach (var text in new[]
                  {
                      "", "null", "{}", "nonsense", good[..^10], new string(' ', 2 * 1024 * 1024) + good,
                      With("Key", "AAAA"), With("Key", "not base64!"), With("Key", Convert.ToBase64String(otherCurve.ExportPkcs8PrivateKey())),
+                     With("Key", Convert.ToBase64String(otherCurveOfTheSameSize.ExportPkcs8PrivateKey())),
+                     With("Key", Convert.ToBase64String(PrivateKeyOnCurve("1.2.3.4.5"))),
                      With("Settings", "{}"), With("Settings", """{"Name":"Zed Nowak","Chats":[]}"""),
                  })
         {
@@ -854,6 +893,76 @@ public sealed partial class ChatTests : IDisposable
         Settings.UseKeyFile(KeyFilePath);
         Assert.Contains(old, Directory.GetFiles(Settings.Home, "key-*.bin").Select(File.ReadAllText));
         Assert.NotEqual(old, File.ReadAllText(Path.Combine(Settings.Home, "key.bin")));
+    }
+
+    [Fact]
+    public void Key_file_is_used_while_another_program_reads_the_old_key()
+    {
+        SavedPc();
+        UsePc("laptop");
+        Settings.OpenKey().Dispose();
+        var reading = File.OpenRead(Path.Combine(Settings.Home, "key.bin")); // the welcome window checks a name
+        _ = Task.Delay(100).ContinueWith(_ => reading.Dispose());
+        Assert.Equal("Anna", Settings.UseKeyFile(KeyFilePath).Name);
+    }
+
+    [Fact]
+    public void Key_file_is_refused_in_a_chat_folder_however_its_path_is_written()
+    {
+        var settings = SavedPc();
+        var inside = Path.Combine(Shared, "anna.drivechat-key");
+        var link = Path.Combine(root, "link");
+        using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, Shared]) { CreateNoWindow = true, UseShellExecute = false })!)
+            mklink.WaitForExit();
+        try
+        {
+            var place = settings.Chats[0];
+            foreach (var (writer, path) in new[]
+                     {
+                         (settings, @"\\?\" + inside),
+                         (settings, Path.Combine(link, "anna.drivechat-key")),
+                         (settings with { Chats = [place with { Folder = Shared.Replace('\\', '/') }] }, inside),
+                         (settings with { Chats = [place with { Folder = Shared + "\\" }] }, inside),
+                     })
+                Assert.Contains("somewhere else", Assert.Throws<ChatException>(() => writer.SaveKeyFile(path)).Message);
+            Assert.DoesNotContain(Directory.GetFiles(Shared), f => f.EndsWith(".drivechat-key"));
+            settings.SaveKeyFile(Path.Combine(root, "beside.drivechat-key")); // control
+        }
+        finally { Directory.Delete(link); }
+    }
+
+    [Fact]
+    public void Key_file_makes_a_folder_written_with_slashes_portable()
+    {
+        var settings = SavedPc();
+        (settings with { Chats = [settings.Chats[0] with { Folder = Shared.Replace('\\', '/') + "/" }] }).Save();
+        Assert.Equal(Shared, Assert.Single(Settings.Load()!.Chats).Folder);
+        Settings.Load()!.SaveKeyFile(KeyFilePath);
+        var json = (string)JsonNode.Parse(File.ReadAllText(KeyFilePath))!["Settings"]!;
+        Assert.StartsWith(@"%USERPROFILE%\", (string)JsonNode.Parse(json)!["Chats"]![0]!["Folder"]!);
+    }
+
+    /// <summary>A private key on a curve that Windows does not know.</summary>
+    private static byte[] PrivateKeyOnCurve(string curve)
+    {
+        var inner = new System.Formats.Asn1.AsnWriter(System.Formats.Asn1.AsnEncodingRules.DER);
+        using (inner.PushSequence())
+        {
+            inner.WriteInteger(1);
+            inner.WriteOctetString(Enumerable.Repeat((byte)7, 32).ToArray());
+        }
+        var writer = new System.Formats.Asn1.AsnWriter(System.Formats.Asn1.AsnEncodingRules.DER);
+        using (writer.PushSequence())
+        {
+            writer.WriteInteger(0);
+            using (writer.PushSequence())
+            {
+                writer.WriteObjectIdentifier("1.2.840.10045.2.1");
+                writer.WriteObjectIdentifier(curve);
+            }
+            writer.WriteOctetString(inner.Encode());
+        }
+        return writer.Encode();
     }
 
     private static async Task<string> Cli(string line, string input = "") => await Commands.Run(line.Split(' '), new StringReader(input));

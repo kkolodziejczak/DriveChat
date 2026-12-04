@@ -44,13 +44,17 @@ public sealed class Chat : IDisposable
         lock (gate)
         {
             if (Me() is not null) return;
-            var asked = statements.Where(s => s.KeyId == key.Id).Select(s => s.Content).OfType<JoinRequest>().OrderBy(r => r.At).LastOrDefault();
+            var mine = statements.Where(s => s.KeyId == key.Id).Select(s => s.Content).OfType<JoinRequest>().OrderBy(r => r.At).ToList();
+            var asked = mine.LastOrDefault();
             if (asked?.Name == settings.Name) return;
+            // A PC that shares this key through a key file may ask under another name. Each PC asks once for its own, or they would take turns forever.
+            if (State().AskedAs() == settings.Name && mine.Any(r => r.Name == settings.Name)) return;
             folder.KeepOnThisDevice();
             // The latest request counts, so this one must be later even after the PC's clock was set back.
             var now = DateTimeOffset.UtcNow;
             var at = asked is not null && asked.At >= now ? asked.At.AddTicks(1) : now;
             Publish(new JoinRequest { Team = Place.Team, At = at, Name = settings.Name });
+            State().RememberAsked(settings.Name);
         }
     }
 

@@ -78,8 +78,10 @@ public partial class WelcomeDialog : Window
         {
             var settings = Settings.Create(PersonName.Text.Trim(), Settings.Load()?.Chats); // the command line may have added chats meanwhile
             using var key = Settings.OpenKey();
-            saved = settings.WithChat(Folder.Text.Trim(), key, startNew: true).Settings;
-            saved.Save();
+            var withChat = settings.WithChat(Folder.Text.Trim(), key, startNew: true).Settings;
+            withChat.RequireFreeName(); // also in those chats
+            withChat.Save();
+            saved = withChat;
             DialogResult = true;
         }
         catch (Exception x) when (ChatException.IsShown(x)) { Problem.Text = x.Message; }

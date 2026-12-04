@@ -12,6 +12,9 @@ public static partial class Names
 
     public static string HandleOf(string personName) => personName.ToLowerInvariant();
 
+    /// <summary>What a handle looks like on screen, where I, l and 1, and O and 0, are hard to tell apart.</summary>
+    public static string LookOf(string handle) => handle.Replace('i', 'l').Replace('1', 'l').Replace('0', 'o');
+
     /// <summary>Why this cannot be a person's name, or null when it can.</summary>
     public static string? ProblemWithPersonName(string name) =>
         Ascii.IsValid(name) && IsValid(HandleOf(name)) ? null

@@ -109,6 +109,51 @@ public sealed partial class ChatTests
     });
 
     [Fact]
+    public Task Welcome_checks_the_name_in_chats_that_were_added_meanwhile() => OnUi(() =>
+    {
+        var anna = Pc("anna");
+        UsePc("other");
+        var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
+        Settings.OpenKey().Dispose();
+        Settings.Create("Zed", [anna.Place]).Save(); // drivechat setup and add-chat, while the dialog is open
+        Field<TextBox>(dialog, "PersonName").Text = "Anna";
+        Field<TextBox>(dialog, "Folder").Text = Directory.CreateDirectory(Path.Combine(root, "empty")).FullName;
+        Call(dialog, "Continue_Click", null, null);
+        Assert.Contains("already in this chat", Field<TextBlock>(dialog, "Problem").Text);
+        Assert.Equal("Zed", Settings.Load()!.Name);
+    });
+
+    [Fact]
+    public Task Saving_a_key_file_with_damaged_settings_says_so() => OnUi(() =>
+    {
+        UsePc("anna");
+        var dialog = Activator.CreateInstance(typeof(SettingsDialog), Private, null, [Settings.Create("Anna")], null)!;
+        Directory.CreateDirectory(Settings.Home);
+        File.WriteAllText(Path.Combine(Settings.Home, "settings.json"), "{");
+        Call(dialog, "SaveKeyFile_Click", null, null);
+        Assert.Contains("damaged", Field<TextBlock>(dialog, "Problem").Text);
+    });
+
+    [Fact]
+    public Task Settings_save_other_changes_while_the_name_is_taken_in_a_waiting_chat() => OnUi(() =>
+    {
+        var anna = Pc("anna");
+        Stranger("zed", pc: "first-zed");
+        anna.Approve(RequestOf(anna, "zed"));
+        UsePc("second-zed");
+        using (var key = Settings.OpenKey())
+            Settings.Create("Zed", [anna.Place]).WithChat(Directory.CreateDirectory(Path.Combine(root, "extra")).FullName, key, startNew: true).Settings.Save();
+        var dialog = Activator.CreateInstance(typeof(SettingsDialog), Private, null, [Settings.Load()!], null)!;
+        Field<TextBox>(dialog, "PersonName").Text = "Anna";
+        Call(dialog, "Save_Click", null, null);
+        Assert.Contains("already in this chat", Field<TextBlock>(dialog, "Problem").Text); // control: a new name is checked
+        Field<TextBox>(dialog, "PersonName").Text = "Zed";
+        Field<List<ChatPlace>>(dialog, "removed").Add(Settings.Load()!.Chats[1]);
+        Call(dialog, "Save_Click", null, null);
+        Assert.Equal([anna.Place], Settings.Load()!.Chats);
+    });
+
+    [Fact]
     public Task Sent_text_does_not_come_back_when_an_edit_starts_while_it_is_sent() => OnUi(async () =>
     {
         var chat = Pc("anna");

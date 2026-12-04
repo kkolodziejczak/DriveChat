@@ -87,10 +87,11 @@ public sealed class Trust
         return true;
     }
 
-    public bool IsTaken(string handle) => approved.Values.Any(a => a.Request.Handle == handle);
+    /// <summary>Also when an approved name only looks the same, such as BILL and BIII.</summary>
+    public bool IsTaken(string handle) => approved.Values.Any(a => Names.LookOf(a.Request.Handle) == Names.LookOf(handle));
 
-    /// <summary>True when this key cannot join as that person. An approved key keeps its name.</summary>
-    public bool IsTakenFor(string keyId, string handle) => !approved.ContainsKey(keyId) && IsTaken(handle);
+    /// <summary>True when this key, or a PC without a key, cannot join as that person. An approved key keeps its name.</summary>
+    public bool IsTakenFor(string? keyId, string handle) => !(keyId is not null && approved.ContainsKey(keyId)) && IsTaken(handle);
 
     /// <summary>One entry per key: its approved request, or else the latest one.</summary>
     public IReadOnlyList<Person> People => requests.Values.GroupBy(r => r.KeyId).Select(g =>

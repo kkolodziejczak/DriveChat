@@ -50,7 +50,7 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
     /// <summary>Puts the key and these settings into one file for another PC. Whoever has the file can write as this person.</summary>
     public void SaveKeyFile(string path)
     {
-        if (Chats.Any(c => Path.GetFullPath(path).StartsWith(c.Folder + '\\', StringComparison.OrdinalIgnoreCase)))
+        if (FinalPath.Of(Path.GetDirectoryName(Path.GetFullPath(path))!) is { } destination && Chats.Any(c => FinalPath.Of(c.Folder) is { } chat && FinalPath.IsWithin(destination, chat)))
             throw new ChatException("Everyone in the chat can read that folder. Save the key file somewhere else.");
         using var key = OpenKey();
         var portable = this with { Chats = Chats.Select(c => c with { Folder = Portable(c.Folder) }).ToList() };
@@ -67,7 +67,8 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
             if (JsonSerializer.Deserialize<KeyFile>(File.ReadAllText(path)) is not { Key: not null, Settings: not null } file || Parse(file.Settings) is not { } settings) throw NoKeyFile();
             using var key = IdentityKey.Of(file.Key);
             Directory.CreateDirectory(Home);
-            if (File.Exists(KeyPath)) File.Move(KeyPath, Path.Combine(Home, $"key-{Guid.NewGuid():N}.bin"));
+            // A copy, so key.bin is never missing and another program may be reading it.
+            if (File.Exists(KeyPath)) File.Copy(KeyPath, Path.Combine(Home, $"key-{Guid.NewGuid():N}.bin"));
             WholeFile.Replace(KeyPath, Protected(key));
             settings.Save();
             return settings;
@@ -100,14 +101,19 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
         {
             var (_, shared, team) = Open(folder);
             if (team is null) return new JoinCheck(nameProblem, null, "Starts a new chat here");
-            if (nameProblem is null && shared.ReadTrust(team) is var trust && trust.IsTaken(Names.HandleOf(name)))
-            {
-                using var key = OpenKey();
-                if (trust.IsTakenFor(key.Id, Names.HandleOf(name))) nameProblem = NameTaken(name);
-            }
+            if (nameProblem is null && shared.ReadTrust(team) is var trust && trust.IsTaken(Names.HandleOf(name)) && trust.IsTakenFor(ExistingKeyId(), Names.HandleOf(name)))
+                nameProblem = NameTaken(name);
             return new JoinCheck(nameProblem, null, $"Joins the chat {NameOf(folder)}");
         }
         catch (Exception e) when (ChatException.IsShown(e)) { return new JoinCheck(nameProblem, e.Message, null); }
+    }
+
+    /// <summary>Without a key yet, this PC is nobody in any chat, and checking makes none.</summary>
+    private static string? ExistingKeyId()
+    {
+        if (!File.Exists(KeyPath)) return null;
+        using var key = OpenKey();
+        return key.Id;
     }
 
     /// <summary>Refuses a new name that someone else has in one of the chats.</summary>
@@ -142,8 +148,7 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
     /// <summary>The chat folder, and its chat unless it is empty.</summary>
     private static (string Folder, SharedFolder Shared, string? Team) Open(string folder)
     {
-        if (!Path.IsPathFullyQualified(folder)) throw new ChatException("Enter the full path of the chat folder.");
-        folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        folder = Normal(folder) ?? throw new ChatException("Enter the full path of the chat folder.");
         var shared = new SharedFolder(folder);
         return shared.Contents() switch
         {
@@ -184,12 +189,19 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
         try
         {
             if (JsonSerializer.Deserialize<Settings>(json) is not { Name: not null } raw || Names.ProblemWithPersonName(raw.Name) is not null) return null;
-            var chats = (raw.Chats ?? []).Select(c => c is { Folder: not null } ? c with { Folder = Local(c.Folder) } : c).ToList();
-            return chats.All(IsValid) ? new Settings(raw.Name, chats) : null;
+            var chats = (raw.Chats ?? []).Select(c => c is { Folder: not null, Team: not null } && TeamId.IsValid(c.Team) && Normal(Local(c.Folder)) is { } folder
+                ? c with { Folder = folder } : null).ToList();
+            return chats.All(c => c is not null) ? new Settings(raw.Name, chats.OfType<ChatPlace>().ToList()) : null;
         }
         catch (JsonException) { return null; }
+    }
 
-        static bool IsValid(ChatPlace? place) => place is { Folder: not null, Team: not null } && Path.IsPathFullyQualified(place.Folder) && TeamId.IsValid(place.Team);
+    /// <summary>One spelling of a full folder path, or null when it is not one.</summary>
+    private static string? Normal(string folder)
+    {
+        if (!Path.IsPathFullyQualified(folder)) return null;
+        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)); }
+        catch (ArgumentException) { return null; } // a character no path can have
     }
 
     public void Save()

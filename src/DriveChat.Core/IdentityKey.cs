@@ -18,8 +18,17 @@ public sealed class IdentityKey(ECDsa key) : IDisposable
     public static IdentityKey Of(byte[] exported)
     {
         var key = ECDsa.Create();
-        key.ImportPkcs8PrivateKey(exported, out var read);
-        return read == exported.Length && key.KeySize == 256 ? new IdentityKey(key) : throw new CryptographicException("This is not a DriveChat key.");
+        try
+        {
+            key.ImportPkcs8PrivateKey(exported, out var read);
+            return read == exported.Length && key.ExportParameters(false).Curve.Oid.Value == ECCurve.NamedCurves.nistP256.Oid.Value
+                ? new IdentityKey(key) : throw new CryptographicException("This is not a DriveChat key.");
+        }
+        catch
+        {
+            key.Dispose();
+            throw;
+        }
     }
 
     public byte[] Sign(byte[] data) => key.SignData(data, HashAlgorithmName.SHA256);
