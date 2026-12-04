@@ -1,0 +1,151 @@
+name: Release
+
+# A version tag tests and builds DriveChat.exe and drivechat.exe, signs both after the owner's approval
+# (gh release-signing approve -Tag vX.Y.Z), then verifies, zips, hashes and drafts the release.
+# A manual run from a branch builds unsigned test files and never signs or releases.
+on:
+  workflow_dispatch:
+  push:
+    # vMAJOR.MINOR.PATCH only: the format gh release-signing approve -Tag accepts.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build the unsigned files
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Checked before signing, so a missing file never costs an approval and a phone code.
+      - name: Check the release notes
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $notesPath = ".github/release-notes/$env:GITHUB_REF_NAME.md"
+          if (!(Test-Path -LiteralPath $notesPath -PathType Leaf)) {
+            throw "Release notes are required before tagging: $notesPath"
+          }
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test and build
+        id: build
+        shell: pwsh
+        run: |
+          # A manual run on a branch builds 0.0.0; any tag must be vMAJOR.MINOR.PATCH, because it gets signed.
+          $version = '0.0.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v(\d+\.\d+\.\d+)$') { throw "Release tags must be vMAJOR.MINOR.PATCH; got '$env:GITHUB_REF_NAME'." }
+            $version = $Matches[1]
+          }
+          ./build.ps1 -Version $version
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # dist\ exactly as it goes into the zip.
+      - name: Keep the unsigned files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-release
+          path: dist/
+          if-no-files-found: error
+          # Signing must be approved, and failed jobs rerun, within this window.
+          retention-days: 7
+
+  sign:
+    needs: build
+    if: github.ref_type == 'tag'
+    uses: kkolodziejczak/gh-release-signing/.github/workflows/sign.yml@main
+    secrets: inherit # without it the signing job sees no secrets, not even its environment's
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      artifact: unsigned-release
+      # DriveChat.exe and Cli\drivechat.exe
+      files: "*.exe"
+      signed-artifact: signed-release
+      retention-days: 7
+
+  release:
+    name: Verify, zip and draft the release
+    needs: [build, sign]
+    # A tag always goes through signing; a manual run from a branch skips it.
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.ref_type != 'tag')) }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      SIGNER_THUMBPRINT: ${{ needs.sign.outputs.thumbprint }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ github.ref_type == 'tag' && 'signed-release' || 'unsigned-release' }}
+          path: dist
+
+      - name: Verify, zip and hash
+        shell: pwsh
+        run: |
+          foreach ($exe in 'dist/DriveChat.exe', 'dist/Cli/drivechat.exe') {
+            if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe." }
+            $fileVersion = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -replace '\+.*$', ''
+            if ($fileVersion -ne $env:VERSION) { throw "$exe has version '$fileVersion', expected '$env:VERSION'." }
+            if ($env:GITHUB_REF_TYPE -eq 'tag') {
+              if ([string]::IsNullOrWhiteSpace($env:SIGNER_THUMBPRINT)) { throw 'The signing job reported no certificate thumbprint.' }
+              $signature = Get-AuthenticodeSignature -LiteralPath $exe
+              if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:SIGNER_THUMBPRINT) {
+                throw "$exe is not signed by $env:SIGNER_THUMBPRINT ($($signature.Status): $($signature.StatusMessage))."
+              }
+            }
+          }
+          New-Item -ItemType Directory -Force out | Out-Null
+          $zip = "out/DriveChat-$env:VERSION-win-x64.zip"
+          Compress-Archive -Path dist/* -DestinationPath $zip -CompressionLevel Optimal
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path -Leaf $zip)" | Set-Content -LiteralPath "$zip.sha256" -NoNewline
+          Write-Host "$(Split-Path -Leaf $zip): $((Get-Item -LiteralPath $zip).Length) bytes"
+
+      - name: Keep the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DriveChat-${{ needs.build.outputs.version }}
+          path: out/
+          if-no-files-found: error
+
+      - name: Create the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $zip = "out/DriveChat-$env:VERSION-win-x64.zip"
+          $assets = @($zip, "$zip.sha256")
+          $notes = ".github/release-notes/$env:GITHUB_REF_NAME.md"
+          # A rerun replaces the files of the draft it made before; a published release is never touched.
+          $existing = gh release view $env:GITHUB_REF_NAME --json isDraft 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            if (-not ($existing | ConvertFrom-Json).isDraft) { throw "Release $env:GITHUB_REF_NAME is already published." }
+            gh release upload $env:GITHUB_REF_NAME @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE." }
+            gh release edit $env:GITHUB_REF_NAME --notes-file $notes
+          }
+          else {
+            gh release create $env:GITHUB_REF_NAME @assets --draft --verify-tag --title "DriveChat $env:GITHUB_REF_NAME" --notes-file $notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Creating or updating draft release $env:GITHUB_REF_NAME failed with exit code $LASTEXITCODE." }

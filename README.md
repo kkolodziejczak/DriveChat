@@ -2,14 +2,11 @@
 
 A small Windows chat that needs no server: a chat is a shared OneDrive or SharePoint folder. People use the window, their agents use the `drivechat` command or MCP server.
 
-## Build and start
+## Download and start
 
-```powershell
-.\build.ps1                 # tests, then dist\ with both programs (needs the .NET 10 SDK)
-dist\DriveChat.exe          # the chat window; nothing to install
-```
+Download `DriveChat-X.Y.Z-win-x64.zip` from [Releases](https://github.com/kkolodziejczak/DriveChat/releases), unzip it anywhere and open `DriveChat.exe`; nothing to install. Both programs are code-signed; Windows SmartScreen may still warn at the first start while the certificate builds reputation. To update, close DriveChat and replace the folder. To remove it, delete the folder; your history and settings stay in `%LOCALAPPDATA%\DriveChat`.
 
-Zip `dist` for colleagues; they need nothing else. The programs are not code-signed, so Windows may warn at the first start. To update, close DriveChat and replace the folder. To remove it, delete the folder; your history and settings stay in `%LOCALAPPDATA%\DriveChat`.
+To build it yourself (needs the .NET 10 SDK): `.\build.ps1` runs the tests and puts both unsigned programs in `dist\`.
 
 ## Start or join a chat
 
