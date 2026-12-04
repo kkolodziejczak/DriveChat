@@ -468,6 +468,7 @@ public sealed partial class ChatTests : IDisposable
         Assert.Contains("not found", Settings.Check("Zed", Path.Combine(root, "gone")).FolderProblem);
         Assert.Contains("full path", Settings.Check("Zed", "shared").FolderProblem);
         Assert.Contains("No spaces", Settings.Check("Zed Nowak", Shared).NameProblem);
+        Assert.Contains("Lukasz, not Łukasz", Settings.Check("Łukasz", Shared).NameProblem);
         Assert.NotNull(Settings.Check("Zed", "C:\\bad\0folder").FolderProblem);
         Assert.Contains("already in this chat", Settings.Check("ANNA", Shared).NameProblem);
         Assert.Null(Settings.Check("Anna", empty).NameProblem); // taken only in the other chat

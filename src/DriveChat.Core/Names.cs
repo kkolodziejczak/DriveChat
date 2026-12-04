@@ -22,7 +22,7 @@ public static partial class Names
         : name.Length > 40 ? "Use up to 40 characters."
         : ReservedByWindows().IsMatch(HandleOf(name)) ? "Windows reserves this name. Choose another one."
         : name[0] == '-' ? "Start with a letter or number."
-        : "No spaces. Use letters, numbers and dashes.";
+        : "Use letters a–z (Lukasz, not Łukasz), numbers and dashes. No spaces.";
 
     public static string Require(string name, string what) => IsValid(name)
         ? name
