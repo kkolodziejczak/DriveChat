@@ -1,0 +1,290 @@
+namespace DriveChat.Core;
+
+/// <summary>One chat folder, and everything a person or an agent can do in it.</summary>
+public sealed class Chat : IDisposable
+{
+    private readonly Settings settings;
+    private readonly IdentityKey key;
+    private readonly SharedFolder folder;
+    private readonly Lock gate = new(); // guards everything below
+    private readonly Dictionary<Guid, SignedEvent> events = [];
+    private readonly List<SignedStatement> statements = []; // in the order received
+    private readonly HashSet<Guid> known = [];
+    private LocalState? state;
+    private long lastReceived;
+    private bool isDisposed;
+
+    /// <param name="key">This person's key; the Chat disposes it.</param>
+    public Chat(Settings settings, ChatPlace place, IdentityKey key)
+    {
+        (this.settings, Place, this.key) = (settings, place, key);
+        Title = settings.TitleOf(place);
+        folder = new SharedFolder(place.Folder);
+    }
+
+    public string Title { get; }
+    public ChatPlace Place { get; }
+
+    /// <summary>Files in the last scan that could not be read: still downloading, broken, or changed by someone.</summary>
+    public int Unreadable { get; private set; }
+
+    /// <summary>The name and handle under which this PC's key was approved here, or null while it waits.</summary>
+    public (string Handle, string Name)? Me()
+    {
+        lock (gate)
+        {
+            Scan();
+            return CurrentTrust().ApprovedAs(key.Id);
+        }
+    }
+
+    /// <summary>Asks to join unless that was done already. Founders are in with their request.</summary>
+    public void AskToJoin()
+    {
+        lock (gate)
+        {
+            if (Me() is not null) return;
+            var mine = statements.Where(s => s.KeyId == key.Id).Select(s => s.Content).OfType<JoinRequest>().OrderBy(r => r.At).ToList();
+            var asked = mine.LastOrDefault();
+            if (asked?.Name == settings.Name) return;
+            // A PC that shares this key through a key file may ask under another name. Each PC asks once for its own, or they would take turns forever.
+            if (State().AskedAs() == settings.Name && mine.Any(r => r.Name == settings.Name)) return;
+            folder.KeepOnThisDevice();
+            // The latest request counts, so this one must be later even after the PC's clock was set back.
+            var now = DateTimeOffset.UtcNow;
+            var at = asked is not null && asked.At >= now ? asked.At.AddTicks(1) : now;
+            Publish(new JoinRequest { Team = Place.Team, At = at, Name = settings.Name });
+            State().RememberAsked(settings.Name);
+        }
+    }
+
+    /// <summary>True when someone else here already has this person's name, so nobody can approve it.</summary>
+    public bool IsMyNameTaken()
+    {
+        lock (gate) return CurrentTrust().IsTakenFor(key.Id, settings.Handle);
+    }
+
+    public IReadOnlyList<Person> People()
+    {
+        lock (gate)
+        {
+            RequireMe();
+            return CurrentTrust().People;
+        }
+    }
+
+    /// <summary>People who wait for approval and whom this PC does not ignore.</summary>
+    public IReadOnlyList<Person> Waiting()
+    {
+        var people = People();
+        lock (gate)
+        {
+            var ignored = State().IgnoredRequests();
+            return people.Where(p => !p.IsApproved && !ignored.Contains(p.RequestId)).ToList();
+        }
+    }
+
+    /// <summary>Takes the request the person looked at, so a changed name cannot slip in between.</summary>
+    public void Approve(Guid requestId)
+    {
+        lock (gate)
+        {
+            RequireMe();
+            var trust = CurrentTrust();
+            var person = trust.People.FirstOrDefault(p => p.RequestId == requestId) ?? throw new ChatException("This request was replaced by a newer one.");
+            if (person.IsApproved) return;
+            if (trust.IsTaken(person.Handle)) throw new ChatException($"{person.Name} is already used here. Ask them to choose another name.");
+            var ignored = State().IgnoredRequests();
+            if (trust.OthersAsking(person.KeyId, person.Handle).Any(p => !ignored.Contains(p.RequestId)))
+                throw new ChatException($"Two PCs ask to join as {person.Name}. Ask {person.Name} which one is theirs, and Ignore the other first.");
+            Publish(new Approval { Team = Place.Team, At = DateTimeOffset.UtcNow, RequestId = requestId });
+        }
+    }
+
+    /// <summary>Hides the request on this PC only.</summary>
+    public void Ignore(Guid requestId)
+    {
+        lock (gate) State().IgnoreRequest(requestId);
+    }
+
+    public IReadOnlyList<string> Channels()
+    {
+        RequireMe();
+        return folder.Channels();
+    }
+
+    /// <summary>Also true when the channel's folder is gone but its messages were received.</summary>
+    public bool HasChannel(string channel)
+    {
+        if (folder.HasChannel(channel)) return true;
+        lock (gate)
+        {
+            var trust = CurrentTrust();
+            return events.Values.Any(e => e.Content.Channel == channel && trust.ApprovedAs(e.KeyId)?.Handle == e.Content.Sender);
+        }
+    }
+
+    public void CreateChannel(string name)
+    {
+        RequireMe();
+        folder.CreateChannel(name);
+    }
+
+    public IReadOnlyList<Message> Read(string? channel = null)
+    {
+        lock (gate)
+        {
+            RequireMe();
+            if (channel is not null && !HasChannel(channel)) folder.RequireChannel(channel);
+            return Timeline.Build(Title, events.Values.Where(e => channel is null || e.Content.Channel == channel), CurrentTrust());
+        }
+    }
+
+    /// <summary>Unread messages for this reader. An agent skips what other agents wrote, unless it mentions its owner.</summary>
+    public IReadOnlyList<Message> ReadNew(Via reader, string? channel = null)
+    {
+        lock (gate)
+        {
+            var me = RequireMe();
+            var read = State().ReadBy(reader);
+            return Read(channel).Where(m => m.SentAt >= State().JoinedAt && !read.Contains(m.Id)
+                && !(m.Sender == me.Handle && m.Via == reader)
+                && (reader == Via.Human || m.Via == Via.Human || m.Mentions(me.Handle))).ToList();
+        }
+    }
+
+    public IReadOnlyList<Message> Search(string text, string? channel = null) =>
+        Read(channel).Where(m => m.Text.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
+
+    /// <summary>Returns only the ids this call marked: an agent works on those and leaves the rest to another session.</summary>
+    public IReadOnlyList<Guid> MarkRead(Via reader, IReadOnlyCollection<Guid> ids)
+    {
+        if (ids.Count == 0) return [];
+        var visible = Read().Select(m => m.Id).ToHashSet();
+        foreach (var id in ids)
+            if (!visible.Contains(id)) throw NotFound(id);
+        lock (gate) return State().MarkRead(reader, ids);
+    }
+
+    public Message Send(Via via, string channel, string text) => Send(via, channel, text, null);
+
+    public Message Reply(Via via, Guid id, string text) => Send(via, Find(id).Channel, text, id);
+
+    private Message Send(Via via, string channel, string text, Guid? replyTo)
+    {
+        RequireText(text);
+        lock (gate)
+        {
+            var me = RequireMe();
+            var now = DateTimeOffset.UtcNow;
+            if (via == Via.Agent) AgentLoopGuard.RequireAllowed(AsSent(channel), text, replyTo, now);
+            return Find(Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo }));
+        }
+    }
+
+    /// <summary>Without edits and deletions, which must not make room for more replies.</summary>
+    private IReadOnlyList<Message> AsSent(string channel) =>
+        Timeline.Build(Title, events.Values.Where(e => e.Content is Post && e.Content.Channel == channel), CurrentTrust());
+
+    public Message Edit(Via via, Guid id, string text)
+    {
+        RequireText(text);
+        var own = FindOwn(id);
+        // A mention wakes other agents, so edits would get around the limit on replies.
+        if (via == Via.Agent && !Names.MentionsIn(text).IsSubsetOf(Names.MentionsIn(own.Text)))
+            throw new ChatException("Not saved: an agent cannot add a mention by editing. Send a new message instead.");
+        Publish(new Edit { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = DateTimeOffset.UtcNow, Target = id, Text = text });
+        return Find(id);
+    }
+
+    public void Delete(Via via, Guid id)
+    {
+        var own = FindOwn(id);
+        Publish(new Delete { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = DateTimeOffset.UtcNow, Target = id });
+    }
+
+    private (string Handle, string Name) RequireMe() => Me() ?? throw new ChatException($"Someone in {Title} needs to approve you first.");
+
+    private Message FindOwn(Guid id)
+    {
+        var found = Find(id);
+        return found.Sender == RequireMe().Handle ? found : throw new ChatException("You can only edit or delete your own messages.");
+    }
+
+    private Message Find(Guid id) => Read().FirstOrDefault(m => m.Id == id) ?? throw NotFound(id);
+
+    private static ChatException NotFound(Guid id) => new($"Message {id} was not found, or was deleted.");
+
+    private static void RequireText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) throw new ChatException("The message is empty.");
+        if (text.Length > ChatEvent.MaxTextLength) throw new ChatException($"The message is longer than {ChatEvent.MaxTextLength} characters.");
+    }
+
+    private Guid Publish(ChatEvent content) => Publish(content.ToJson(), file => folder.WriteEvent(file, content));
+
+    private void Publish(Statement statement) => Publish(statement.ToJson(), folder.WriteTrust);
+
+    private Guid Publish(string payload, Action<SignedFile> write)
+    {
+        lock (gate)
+        {
+            var file = SignedFile.Sign(key, payload);
+            if (!State().Add([file], () => write(file))) Remember(file);
+            Receive(State());
+            return file.Id;
+        }
+    }
+
+    private void Scan()
+    {
+        Receive(State()); // what another program on this PC received
+        var scan = folder.ReadUnknown(known, Place.Team);
+        Unreadable = scan.Unreadable;
+        State().Add(scan.Files);
+        Receive(State());
+    }
+
+    /// <summary>Opened on first use, so a damaged history is only a problem of this chat, and only until it is repaired.</summary>
+    private LocalState State()
+    {
+        ObjectDisposedException.ThrowIf(isDisposed, this);
+        if (state is not null) return state;
+        var opened = new LocalState(Settings.StatePathOf(Place), DateTimeOffset.UtcNow);
+        try { Receive(opened); }
+        catch
+        {
+            opened.Dispose();
+            throw;
+        }
+        return state = opened;
+    }
+
+    private void Receive(LocalState from)
+    {
+        foreach (var (received, file) in from.FilesAfter(lastReceived))
+        {
+            Remember(file);
+            lastReceived = received;
+        }
+    }
+
+    private void Remember(SignedFile file)
+    {
+        if (!known.Add(file.Id)) return;
+        if (Statement.Parse(file.Payload) is { } statement) statements.Add(new SignedStatement(file.Id, file.KeyId, statement));
+        else if (ChatEvent.Parse(file.Payload) is { } content) events[file.Id] = new SignedEvent(file.Id, file.KeyId, content);
+    }
+
+    private Trust CurrentTrust() => new(Place.Team, statements);
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            isDisposed = true;
+            state?.Dispose();
+            key.Dispose();
+        }
+    }
+}

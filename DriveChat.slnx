@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DriveChat.App/DriveChat.App.csproj" />
+    <Project Path="src/DriveChat.Cli/DriveChat.Cli.csproj" />
+    <Project Path="src/DriveChat.Core/DriveChat.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DriveChat.Tests/DriveChat.Tests.csproj" />
+  </Folder>
+</Solution>

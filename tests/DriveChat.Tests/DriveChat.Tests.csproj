@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\DriveChat.Core\DriveChat.Core.csproj" />
+    <ProjectReference Include="..\..\src\DriveChat.Cli\DriveChat.Cli.csproj" />
+  </ItemGroup>
+
+  <!-- Linked, not referenced: DriveChat.dll and drivechat.dll would overwrite each other in one folder. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\DriveChat.App\*.cs" Link="App\%(Filename)%(Extension)" />
+    <Page Include="..\..\src\DriveChat.App\*.xaml" Link="%(Filename)%(Extension)" Generator="MSBuild:Compile" />
+    <Resource Include="..\..\src\DriveChat.App\DriveChat.ico" Link="DriveChat.ico" />
+    <EmbeddedResource Include="..\..\skill\drivechat\SKILL.md" LogicalName="SKILL.md" />
+    <EmbeddedResource Include="..\..\skill\AGENTS-snippet.md" LogicalName="AGENTS-snippet.md" />
+  </ItemGroup>
+
+</Project>
