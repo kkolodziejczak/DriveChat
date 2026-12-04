@@ -101,8 +101,7 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
         {
             var (_, shared, team) = Open(folder);
             if (team is null) return new JoinCheck(nameProblem, null, "Starts a new chat here");
-            if (nameProblem is null && shared.ReadTrust(team) is var trust && trust.IsTaken(Names.HandleOf(name)) && trust.IsTakenFor(ExistingKeyId(), Names.HandleOf(name)))
-                nameProblem = NameTaken(name);
+            nameProblem ??= NameProblemIn(shared.ReadTrust(team), name, ExistingKeyId);
             return new JoinCheck(nameProblem, null, $"Joins the chat {NameOf(folder)}");
         }
         catch (Exception e) when (ChatException.IsShown(e)) { return new JoinCheck(nameProblem, e.Message, null); }
@@ -116,16 +115,27 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
         return key.Id;
     }
 
-    /// <summary>Refuses a new name that someone else has in one of the chats.</summary>
+    /// <summary>Refuses a new name that someone else has, or waits for, in one of the chats.</summary>
     public void RequireFreeName()
     {
         foreach (var chat in Chats)
         {
             var shared = new SharedFolder(chat.Folder);
-            if (shared.FindTeam() != chat.Team || shared.ReadTrust(chat.Team) is var trust && !trust.IsTaken(Handle)) continue;
-            using var key = OpenKey();
-            if (trust.IsTakenFor(key.Id, Handle)) throw new ChatException(NameTaken(Name));
+            if (shared.FindTeam() == chat.Team && NameProblemIn(shared.ReadTrust(chat.Team), Name, ExistingKeyId) is { } problem) throw new ChatException(problem);
         }
+    }
+
+    /// <summary>
+    /// Someone else has the name, or another key waits for it: two of them could each be approved on another PC before
+    /// OneDrive syncs. The key is opened only when the name is in use.
+    /// </summary>
+    private static string? NameProblemIn(Trust trust, string name, Func<string?> myKeyId)
+    {
+        var handle = Names.HandleOf(name);
+        if (trust.IsTaken(handle)) return trust.IsTakenFor(myKeyId(), handle) ? NameTaken(name) : null;
+        return trust.OthersAsking(null, handle).Any() && trust.OthersAsking(myKeyId(), handle).Any()
+            ? $"Someone already waits to join this chat as {name}. If that is you on another PC, save a key file there in Settings and use it here. Otherwise choose another name."
+            : null;
     }
 
     private static string NameTaken(string name) => $"{name} is already in this chat. Choose another name.";
@@ -135,7 +145,7 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
     {
         (folder, var shared, var found) = Open(folder);
         if (found is null && !startNew) throw new ChatException("This folder is empty. Start a new chat there, or wait until OneDrive has downloaded the chat.");
-        if (found is not null && shared.ReadTrust(found).IsTakenFor(key.Id, Handle)) throw new ChatException(NameTaken(Name));
+        if (found is not null && NameProblemIn(shared.ReadTrust(found), Name, () => key.Id) is { } problem) throw new ChatException(problem);
         var team = found ?? shared.StartChat(key);
         var place = new ChatPlace(folder, team);
         // A known chat that was moved keeps its place in the list. A folder that now holds another chat leaves the old one.

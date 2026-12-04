@@ -93,6 +93,13 @@ public sealed class Trust
     /// <summary>True when this key, or a PC without a key, cannot join as that person. An approved key keeps its name.</summary>
     public bool IsTakenFor(string? keyId, string handle) => !(keyId is not null && approved.ContainsKey(keyId)) && IsTaken(handle);
 
+    /// <summary>
+    /// Other keys that wait under this name, or one that looks the same. Two of them could each be approved on another PC
+    /// before OneDrive syncs, and then those PCs would never agree who has the name.
+    /// </summary>
+    public IEnumerable<Person> OthersAsking(string? keyId, string handle) =>
+        People.Where(p => !p.IsApproved && p.KeyId != keyId && Names.LookOf(p.Handle) == Names.LookOf(handle));
+
     /// <summary>One entry per key: its approved request, or else the latest one.</summary>
     public IReadOnlyList<Person> People => requests.Values.GroupBy(r => r.KeyId).Select(g =>
     {

@@ -48,4 +48,41 @@ public sealed partial class ChatTests
         var approvals = Directory.GetFiles(Trusts, "*.json").Select(f => Statement.Parse(SignedFile.ParseOwnCache(File.ReadAllText(f))!.Payload));
         Assert.Equal(2, approvals.Count(s => s is Approval a && a.RequestId == request)); // anna's and cara's: the second click wrote nothing
     }
+
+    [Fact]
+    public void Two_keys_asking_for_one_name_end_up_as_the_same_person_on_every_pc()
+    {
+        var anna = Pc("anna");
+        Pc("cara");
+        Stranger("ben");
+        Stranger("ben", pc: "ben-laptop"); // the same person on a second PC, without the key file
+        CopyNewFiles(Shared, Lagging);
+        var cara = Stranger("cara", folder: Lagging);
+        var desktop = anna.People().Single(p => p.KeyId == IdOf("ben")).RequestId;
+        var laptop = anna.People().Single(p => p.KeyId == IdOf("ben-laptop")).RequestId;
+
+        // Without this, each could approve another one before OneDrive syncs, and their PCs would disagree for good.
+        Assert.Contains("Ignore the other", Assert.Throws<ChatException>(() => anna.Approve(desktop)).Message);
+        Assert.Contains("Ignore the other", Assert.Throws<ChatException>(() => cara.Approve(laptop)).Message);
+        anna.Ignore(laptop);
+        anna.Approve(desktop);
+        Sync();
+
+        Assert.Throws<ChatException>(() => cara.Approve(laptop));
+        foreach (var pc in new[] { anna, cara })
+            Assert.Equal(IdOf("ben"), pc.People().Single(p => p.Handle == "ben" && p.IsApproved).KeyId);
+    }
+
+    [Fact]
+    public void Name_that_another_key_waits_for_points_to_the_key_file()
+    {
+        Pc("anna");
+        Stranger("ben");
+        UsePc("ben-laptop");
+        Assert.Null(Settings.Check("Bob", Shared).NameProblem); // control
+        Assert.Contains("key file", Settings.Check("Ben", Shared).NameProblem);
+        Assert.Contains("key file", Settings.Check("BEN", Shared).NameProblem);
+        using var key = Settings.OpenKey();
+        Assert.Contains("key file", Assert.Throws<ChatException>(() => Settings.Create("Ben").WithChat(Shared, key, startNew: false)).Message);
+    }
 }
