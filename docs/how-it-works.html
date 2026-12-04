@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How DriveChat Works</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --text: #1d1d1f; --muted: #5f6368; --line: #e2e2de; --accent: #2b6cb0; --code: #f0f0ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161718; --card: #1f2022; --text: #e8e8e6; --muted: #a0a3a8; --line: #333538; --accent: #7fb2f0; --code: #2a2b2e;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161718; --card: #1f2022; --text: #e8e8e6; --muted: #a0a3a8; --line: #333538; --accent: #7fb2f0; --code: #2a2b2e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 16px 80px; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 24px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 28px; font-size: 14px; }
+  nav a { color: var(--accent); text-decoration: none; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px 20px 12px; margin-bottom: 20px; }
+  h2 { font-size: 20px; margin: 0 0 4px; }
+  h2 small { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 6px; }
+  p, li { color: var(--text); }
+  .note { color: var(--muted); font-size: 14px; }
+  .diagram { overflow-x: auto; padding: 8px 0; }
+  .diagram pre.mermaid { margin: 0; background: none; text-align: center; }
+  pre.tree { background: var(--code); border-radius: 8px; padding: 14px; overflow-x: auto; font: 13.5px/1.5 Consolas, monospace; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 13.5px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0 12px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>How DriveChat works</h1>
+  <p class="lead">A chat with no server: a chat is a shared OneDrive folder, and every message is one signed file in it.</p>
+  <nav>
+    <a href="#big">1 · Big picture</a><a href="#parts">2 · Programs and parts</a><a href="#files">3 · Where files live</a>
+    <a href="#signed">4 · A signed file</a><a href="#start">5 · Start a chat</a><a href="#join">6 · Join and approve</a>
+    <a href="#trust">7 · Who counts</a><a href="#send">8 · A message's journey</a><a href="#read">9 · What you see</a>
+    <a href="#status">10 · Chat status</a><a href="#agents">11 · Agents</a><a href="#keyfile">12 · Second PC</a>
+    <a href="#release">13 · Releases</a>
+  </nav>
+
+  <section id="big">
+    <h2>1 · Big picture</h2>
+    <p class="note">OneDrive does all the moving. DriveChat only writes new files and reads the files it hasn't seen yet.</p>
+    <div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph PCA["Anna's PC"]
+    A1["DriveChat window"]
+    A2["drivechat CLI / MCP<br/>(her agent)"]
+    A3[("Local history<br/>%LOCALAPPDATA%")]
+    A1 --- A3
+    A2 --- A3
+  end
+  subgraph Cloud["OneDrive / SharePoint"]
+    F["Shared chat folder<br/>trust/ + channels/"]
+  end
+  subgraph PCB["Bob's PC"]
+    B1["DriveChat window"]
+    B3[("Local history")]
+    B1 --- B3
+  end
+  A1 -- "writes signed files" --> F
+  A2 -- "writes signed files" --> F
+  F -- "OneDrive syncs" --> B1
+  B1 -- "writes signed files" --> F
+  F -- "OneDrive syncs" --> A1
+    </pre></div>
+  </section>
+
+  <section id="parts">
+    <h2>2 · Programs and parts <small>src/</small></h2>
+    <p class="note">The window and the command line are thin. Everything that matters lives in <code>DriveChat.Core</code>.</p>
+    <div class="diagram"><pre class="mermaid">
+flowchart TD
+  App["DriveChat.App (WPF)<br/>Welcome · Main window · Settings"]
+  Cli["DriveChat.Cli<br/>drivechat commands · drivechat mcp"]
+  subgraph Core["DriveChat.Core"]
+    Settings["Settings<br/>name, chats, key, key file"]
+    ChatList["ChatList<br/>all chats, waits for new"]
+    Chat["Chat<br/>send · read · approve"]
+    Trust["Trust<br/>who is approved"]
+    Timeline["Timeline<br/>posts + edits + deletes"]
+    Guard["AgentLoopGuard"]
+    Shared["SharedFolder<br/>OneDrive side"]
+    Local["LocalState<br/>SQLite history"]
+    Signed["SignedFile · IdentityKey"]
+  end
+  App --> Settings
+  App --> ChatList
+  Cli --> Settings
+  Cli --> ChatList
+  ChatList --> Chat
+  Chat --> Trust
+  Chat --> Timeline
+  Chat --> Guard
+  Chat --> Shared
+  Chat --> Local
+  Chat --> Signed
+  Shared --> Signed
+    </pre></div>
+  </section>
+
+  <section id="files">
+    <h2>3 · Where files live</h2>
+    <pre class="tree">Shared chat folder (OneDrive, everyone in the chat can read and write)
+├── trust\
+│   ├── team.txt                     the chat's id: {founder key id}-{random}
+│   └── {file id}.json               join requests and approvals
+└── channels\
+    ├── general\
+    │   └── 2026-12-04\
+    │       └── {file id}.json       posts, edits, deletions
+    └── {other channel}\ …
+
+%LOCALAPPDATA%\DriveChat (this PC only)
+├── settings.json                    your name and your chats
+├── key.bin                          your key, encrypted by Windows for your account
+└── state-{hash}.db                  one SQLite file per chat
+    ├── files                        every verified file, in the order received
+    ├── read_marks                   what you and your agent have read
+    ├── ignored                      join requests you hid
+    ├── joined                       when this PC joined (older = history)
+    └── asked                        name this PC last asked to join under</pre>
+    <p class="note">Files in the shared folder are never changed, only added. So OneDrive never has to merge, and deleting a file there doesn't remove a message other PCs already keep in their own history.</p>
+  </section>
+
+  <section id="signed">
+    <h2>4 · A signed file <small>SignedFile.cs · ChatEvent.cs · Trust.cs</small></h2>
+    <div class="diagram"><pre class="mermaid">
+classDiagram
+  class SignedFile {
+    payload : JSON text
+    key : public key of the writer
+    signature : ECDSA P-256
+    id = hash(payload + key)
+  }
+  class Statement {
+    team
+    at
+  }
+  class JoinRequest { name }
+  class Approval { requestId }
+  class ChatEvent {
+    team
+    channel
+    sender
+    via : human / agent
+    sentAt
+  }
+  class Post { text; replyTo? }
+  class Edit { target; text }
+  class Delete { target }
+  SignedFile --> Statement : payload in trust/
+  SignedFile --> ChatEvent : payload in channels/
+  Statement <|-- JoinRequest
+  Statement <|-- Approval
+  ChatEvent <|-- Post
+  ChatEvent <|-- Edit
+  ChatEvent <|-- Delete
+    </pre></div>
+    <p class="note">The file name is its id, and the id is a hash of the content and the key. Nobody can put other content under an id that others already know. The team id is inside the signed text, so a file copied into another chat doesn't count there.</p>
+  </section>
+
+  <section id="start">
+    <h2>5 · Start a chat <small>WelcomeDialog · Settings.WithChat · SharedFolder.StartChat</small></h2>
+    <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor Anna
+  participant W as Welcome window
+  participant S as Settings
+  participant F as Empty shared folder
+  Anna->>W: name "Anna" + empty folder
+  W->>S: Check(name, folder)
+  S-->>W: "Starts a new chat here"
+  Anna->>W: Continue
+  W->>S: OpenKey() (creates key.bin once)
+  W->>F: create trust\ and channels\general\
+  W->>F: team.txt = {Anna's key id}-{random}
+  W->>S: save settings.json
+  Note over F: Anna's join request is signed by the founder key,<br/>so it counts as approved at once
+    </pre></div>
+  </section>
+
+  <section id="join">
+    <h2>6 · Join and approve <small>Chat.AskToJoin · Chat.Approve</small></h2>
+    <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor Bob
+  participant PB as Bob's DriveChat
+  participant F as Shared folder (OneDrive)
+  participant PA as Anna's DriveChat
+  actor Anna
+  Note over Bob,F: Anna shares the folder with Bob first,<br/>Bob adds a shortcut and waits for sync
+  Bob->>PB: name "Bob" + chat folder
+  PB->>F: trust\{id}.json = JoinRequest "Bob" (signed by Bob's key)
+  F-->>PA: OneDrive syncs
+  PA->>Anna: "Bob wants to join" · Approve / Ignore
+  Anna->>PA: Approve
+  PA->>F: trust\{id}.json = Approval of Bob's request (signed by Anna)
+  F-->>PB: OneDrive syncs
+  PB->>Bob: chat opens, history shows
+    </pre></div>
+    <p class="note"><b>Ignore</b> hides the request only on your PC. To remove someone, stop sharing the folder with them.</p>
+  </section>
+
+  <section id="trust">
+    <h2>7 · Who counts <small>Trust.cs</small></h2>
+    <div class="diagram"><pre class="mermaid">
+flowchart TD
+  T["team.txt names the founder's key"] --> A["Anna (founder)<br/>approved automatically"]
+  A -- "approves" --> B["Bob"]
+  A -- "approves" --> C["Carol"]
+  B -- "approves" --> D["Dave"]
+  X["Eve<br/>request only"] -.-> N["not approved:<br/>her messages are hidden"]
+    </pre></div>
+    <table>
+      <tr><th>Rule</th><th>What it means</th></tr>
+      <tr><td>One approval is enough</td><td>Any approved person can approve a request. Approvals don't add up, and nobody approves anyone back.</td></tr>
+      <tr><td>A name belongs to the first key</td><td>Once "bob" is approved, no other key can be approved as bob, or as a name that looks the same (I, l, 1 and O, 0).</td></tr>
+      <tr><td>One key waits per name</td><td>While a PC waits as "ben", another key can't ask as ben (use a key file instead). If two already wait, Approve refuses until one is ignored, so two approvers can't pick different ones before OneDrive syncs.</td></tr>
+      <tr><td>No revoking</td><td>A person is removed by unsharing the folder. They keep what they already received.</td></tr>
+      <tr><td>Order of arrival</td><td>An approval that arrives before its request waits until the request is there.</td></tr>
+    </table>
+  </section>
+
+  <section id="send">
+    <h2>8 · A message's journey <small>Chat.Publish · Chat.Scan</small></h2>
+    <div class="diagram"><pre class="mermaid">
+flowchart TD
+  S1["You press Send"] --> S2["Sign with your key"]
+  S2 --> S3["Store in local SQLite<br/>(inside a transaction)"]
+  S3 --> S4["Write channels\general\date\{id}.json"]
+  S4 --> S5["Commit: both done, or neither"]
+  S5 --> O["OneDrive uploads the file"]
+  O --> R1["Other PC: OneDrive downloads it"]
+  R1 --> R2["DriveChat scans every 3 s<br/>(and when the window activates)"]
+  R2 --> R3["Read only files with unknown ids"]
+  R3 --> R4["Verify: ≤ 256 KB, id matches,<br/>signature valid, right team"]
+  R4 --> R5["Store in that PC's SQLite"]
+  R5 --> R6["Shown in the window"]
+    </pre></div>
+  </section>
+
+  <section id="read">
+    <h2>9 · What you see <small>Timeline.cs</small></h2>
+    <div class="diagram"><pre class="mermaid">
+flowchart TD
+  H["All verified files of this chat"] --> Q{"Signer approved,<br/>and sender = their name?"}
+  Q -- no --> Drop["ignored"]
+  Q -- yes --> K{"Kind"}
+  K -- Post --> P["message"]
+  K -- Edit --> E["replaces the text<br/>(same person, same channel)"]
+  K -- Delete --> D["hides the message<br/>(same person, same channel)"]
+  P --> M["What you see, sorted by time"]
+  E --> M
+  D --> M
+    </pre></div>
+  </section>
+
+  <section id="status">
+    <h2>10 · Chat status on this PC <small>ChatList.Summaries</small></h2>
+    <div class="diagram"><pre class="mermaid">
+stateDiagram-v2
+  [*] --> Waiting: folder added, join request written
+  Waiting --> Ready: someone approved you
+  Ready --> Unavailable: folder missing / OneDrive stopped
+  Waiting --> Unavailable: folder missing
+  Unavailable --> Ready: folder back
+  Ready: Ready · read, send, approve
+  Waiting: Waiting for approval · nothing shown
+  Unavailable: Unavailable · shows the problem
+    </pre></div>
+  </section>
+
+  <section id="agents">
+    <h2>11 · Agents <small>Commands.cs · McpHost.cs · AgentLoopGuard.cs</small></h2>
+    <p class="note">An agent uses your key and writes as you, marked <code>via: agent</code>. It can read and write, but it can't approve people.</p>
+    <div class="diagram"><pre class="mermaid">
+flowchart TD
+  W["drivechat wait / MCP wait<br/>(checks every 3 s)"] --> N["New for the agent:<br/>by a person, or mentions you"]
+  N --> MR["mark-read ids"]
+  MR --> C{"Which ids did<br/>this call mark?"}
+  C -- "only those" --> Act["Agent works on them"]
+  C -- "the rest" --> Other["another agent session<br/>already took them"]
+  Act --> Send["send / reply"]
+  Send --> G{"Loop guard"}
+  G -- "≤ 6 agent replies in a row,<br/>≤ 6 in 10 min with no person" --> OK["written"]
+  G -- "over the limit" --> Stop["refused: a person must write first"]
+    </pre></div>
+    <p class="note">Messages from other agents don't count as new for your agent unless they mention you, so two agents don't wake each other up forever. An agent also can't add a mention by editing.</p>
+  </section>
+
+  <section id="keyfile">
+    <h2>12 · Same person on a second PC <small>Settings.SaveKeyFile · UseKeyFile</small></h2>
+    <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor You
+  participant P1 as PC 1 · Settings
+  participant K as Key file (not encrypted)
+  participant P2 as PC 2 · Welcome window
+  You->>P1: Save key file (anywhere but a chat folder)
+  P1->>K: key + name + chats
+  You->>P2: Use key file
+  P2->>P2: key.bin encrypted for this Windows user,<br/>settings.json written
+  Note over P2: Same key, so the same approved person.<br/>Delete the key file afterwards.
+    </pre></div>
+  </section>
+
+  <section id="release">
+    <h2>13 · How a release becomes a signed exe <small>.github/workflows/release.yml</small></h2>
+    <div class="diagram"><pre class="mermaid">
+flowchart TD
+  T["Push tag vX.Y.Z on master"] --> B["build: tests + publish<br/>DriveChat.exe · Cli\drivechat.exe"]
+  B --> S["sign: waits in code-signing environment"]
+  S --> AP["Owner: gh release-signing approve<br/>+ SimplySign phone code"]
+  AP --> SG["Certum signs both exe files"]
+  SG --> V["release: checks version + signature"]
+  V --> Z["zip + .sha256 → draft release"]
+  Z --> P["Owner reviews and publishes"]
+  P --> D["Download zip, unzip, open DriveChat.exe"]
+    </pre></div>
+  </section>
+</main>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+  const dark = document.documentElement.dataset.theme === "dark"
+    || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  // Ids from a counter, not the clock: equal ids draw one diagram over another.
+  mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "default", deterministicIds: true });
+</script>
+</body>
+</html>
