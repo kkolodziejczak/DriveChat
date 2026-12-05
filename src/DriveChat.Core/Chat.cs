@@ -94,9 +94,6 @@ public sealed class Chat : IDisposable
             var person = trust.People.FirstOrDefault(p => p.RequestId == requestId) ?? throw new ChatException("This request was replaced by a newer one.");
             if (person.IsApproved) return;
             if (trust.IsTaken(person.Handle)) throw new ChatException($"{person.Name} is already used here. Ask them to choose another name.");
-            var ignored = State().IgnoredRequests();
-            if (trust.OthersAsking(person.KeyId, person.Handle).Any(p => !ignored.Contains(p.RequestId)))
-                throw new ChatException($"Two PCs ask to join as {person.Name}. Ask {person.Name} which one is theirs, and Ignore the other first.");
             Publish(new Approval { Team = Place.Team, At = DateTimeOffset.UtcNow, RequestId = requestId });
         }
     }
@@ -178,11 +175,87 @@ public sealed class Chat : IDisposable
             var me = RequireMe();
             var now = DateTimeOffset.UtcNow;
             if (via == Via.Agent) AgentLoopGuard.RequireAllowed(AsSent(channel), text, replyTo, now);
-            return Find(Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo }));
+            return Find(Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo, After = Newest(channel) }));
         }
     }
 
-    /// <summary>Without edits and deletions, which must not make room for more replies.</summary>
+    /// <summary>The posts in the channel that no other post here names yet: everything else comes before them.</summary>
+    private IReadOnlyList<Guid> Newest(string channel)
+    {
+        var shown = Read(channel);
+        var named = shown.SelectMany(m => PostOf(m.Id).After).ToHashSet();
+        return shown.Where(m => !named.Contains(m.Id)).OrderByDescending(m => m.SentAt).Take(Post.MaxAfter).Select(m => m.Id).ToList();
+    }
+
+    private Post PostOf(Guid id) => (Post)events[id].Content;
+
+    /// <summary>Posts that name posts this PC has not received yet, with how many: the sync is still bringing those.</summary>
+    public IReadOnlyDictionary<Guid, int> MissingBefore(string channel)
+    {
+        lock (gate)
+        {
+            return Read(channel).Select(m => (m.Id, Missing: PostOf(m.Id).After.Count(id => !known.Contains(id))))
+                .Where(m => m.Missing > 0).ToDictionary(m => m.Id, m => m.Missing);
+        }
+    }
+
+    /// <summary>
+    /// Tells the others how far this person has seen the channel: up to the newest posts this PC has with everything they
+    /// name before them. Writes only when that moved.
+    /// </summary>
+    public void MarkSeen(string channel)
+    {
+        lock (gate)
+        {
+            var shown = Read(channel);
+            var shownIds = shown.Select(m => m.Id).ToHashSet();
+            // A post is complete when every post it names is here: complete itself, or here but not shown in this channel.
+            var complete = new HashSet<Guid>();
+            while (shown.Where(m => !complete.Contains(m.Id) && PostOf(m.Id).After.All(id => complete.Contains(id) || (known.Contains(id) && !shownIds.Contains(id))))
+                       .Select(m => complete.Add(m.Id)).ToList().Count > 0) { } // until nothing more: a skewed clock may sort a post first
+            var named = complete.SelectMany(id => PostOf(id).After).ToHashSet();
+            var upTo = shown.Where(m => complete.Contains(m.Id) && !named.Contains(m.Id)).OrderByDescending(m => m.SentAt).Take(Post.MaxAfter).Select(m => m.Id).ToList();
+            if (upTo.Count == 0) return;
+            var mine = folder.ReadSeen(Place.Team, channel).Where(r => r.File.KeyId == key.Id).Select(r => r.Content.UpTo.Order().ToList());
+            if (mine.Any(had => had.SequenceEqual(upTo.Order()))) return;
+            var seen = new SeenUpTo { Team = Place.Team, Channel = channel, UpTo = upTo };
+            folder.WriteSeen(SignedFile.Sign(key, seen.ToJson()), seen);
+        }
+
+    }
+
+    /// <summary>For each of my posts in the channel: who of the others approved here has seen it.</summary>
+    public IReadOnlyDictionary<Guid, Seen> SeenOf(string channel)
+    {
+        lock (gate)
+        {
+            var me = RequireMe();
+            var trust = CurrentTrust();
+            var others = trust.People.Where(p => p.IsApproved && p.KeyId != key.Id).ToList();
+            var reached = folder.ReadSeen(Place.Team, channel)
+                .Where(r => r.File.KeyId != key.Id && trust.ApprovedAs(r.File.KeyId) is not null)
+                .GroupBy(r => r.File.KeyId) // a conflict copy may hold more
+                .ToDictionary(g => g.Key, g => Before(g.SelectMany(r => r.Content.UpTo)));
+            return Read(channel).Where(m => m.Sender == me.Handle).ToDictionary(m => m.Id, m =>
+            {
+                var by = others.Where(p => reached.GetValueOrDefault(p.KeyId)?.Contains(m.Id) == true).ToList();
+                return new Seen([.. by.Select(p => p.Name)], [.. others.Except(by).Select(p => p.Name)]);
+            });
+        }
+    }
+
+    /// <summary>These posts and every post they name, back to the start.</summary>
+    private HashSet<Guid> Before(IEnumerable<Guid> upTo)
+    {
+        var found = new HashSet<Guid>();
+        var next = new Stack<Guid>(upTo);
+        while (next.TryPop(out var id))
+            if (found.Add(id) && events.TryGetValue(id, out var e) && e.Content is Post post)
+                foreach (var earlier in post.After) next.Push(earlier);
+        return found;
+    }
+
+    /// <summary>Without edits, which must not make room for more replies.</summary>
     private IReadOnlyList<Message> AsSent(string channel) =>
         Timeline.Build(Title, events.Values.Where(e => e.Content is Post && e.Content.Channel == channel), CurrentTrust());
 
@@ -190,17 +263,14 @@ public sealed class Chat : IDisposable
     {
         RequireText(text);
         var own = FindOwn(id);
+        var now = DateTimeOffset.UtcNow;
+        if (!own.CanBeEditedAt(now))
+            throw new ChatException($"Too late to edit: a message can be changed only in its first {Message.EditWindow.TotalMinutes:0} minutes. Send a new message instead.");
         // A mention wakes other agents, so edits would get around the limit on replies.
         if (via == Via.Agent && !Names.MentionsIn(text).IsSubsetOf(Names.MentionsIn(own.Text)))
             throw new ChatException("Not saved: an agent cannot add a mention by editing. Send a new message instead.");
-        Publish(new Edit { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = DateTimeOffset.UtcNow, Target = id, Text = text });
+        Publish(new Edit { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = now, Target = id, Text = text });
         return Find(id);
-    }
-
-    public void Delete(Via via, Guid id)
-    {
-        var own = FindOwn(id);
-        Publish(new Delete { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = DateTimeOffset.UtcNow, Target = id });
     }
 
     private (string Handle, string Name) RequireMe() => Me() ?? throw new ChatException($"Someone in {Title} needs to approve you first.");
@@ -208,12 +278,12 @@ public sealed class Chat : IDisposable
     private Message FindOwn(Guid id)
     {
         var found = Find(id);
-        return found.Sender == RequireMe().Handle ? found : throw new ChatException("You can only edit or delete your own messages.");
+        return found.Sender == RequireMe().Handle ? found : throw new ChatException("You can only edit your own messages.");
     }
 
     private Message Find(Guid id) => Read().FirstOrDefault(m => m.Id == id) ?? throw NotFound(id);
 
-    private static ChatException NotFound(Guid id) => new($"Message {id} was not found, or was deleted.");
+    private static ChatException NotFound(Guid id) => new($"Message {id} was not found.");
 
     private static void RequireText(string text)
     {

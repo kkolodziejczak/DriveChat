@@ -2,10 +2,10 @@ using DriveChat.Core;
 
 namespace DriveChat.Tests;
 
-/// <summary>Two PCs that act before OneDrive has brought them each other's files.</summary>
+/// <summary>Two PCs that act before the sync has brought them each other's files.</summary>
 public sealed partial class ChatTests
 {
-    /// <summary>A second copy of the shared folder, for a PC that OneDrive has not reached yet.</summary>
+    /// <summary>A second copy of the shared folder, for a PC that the sync has not reached yet.</summary>
     private string Lagging => Path.Combine(root, "lagging");
 
     private void CopyNewFiles(string from, string to)
@@ -50,7 +50,7 @@ public sealed partial class ChatTests
     }
 
     [Fact]
-    public void Two_keys_asking_for_one_name_end_up_as_the_same_person_on_every_pc()
+    public void Of_two_keys_asking_for_one_name_the_one_approved_first_has_it_on_every_pc()
     {
         var anna = Pc("anna");
         Pc("cara");
@@ -61,16 +61,48 @@ public sealed partial class ChatTests
         var desktop = anna.People().Single(p => p.KeyId == IdOf("ben")).RequestId;
         var laptop = anna.People().Single(p => p.KeyId == IdOf("ben-laptop")).RequestId;
 
-        // Without this, each could approve another one before OneDrive syncs, and their PCs would disagree for good.
-        Assert.Contains("Ignore the other", Assert.Throws<ChatException>(() => anna.Approve(desktop)).Message);
-        Assert.Contains("Ignore the other", Assert.Throws<ChatException>(() => cara.Approve(laptop)).Message);
-        anna.Ignore(laptop);
-        anna.Approve(desktop);
+        anna.Approve(desktop); // the window shows one request at a time; whichever is shown can be approved
+        Assert.Contains("already used", Assert.Throws<ChatException>(() => anna.Approve(laptop)).Message);
         Sync();
 
-        Assert.Throws<ChatException>(() => cara.Approve(laptop));
+        Assert.Contains("already used", Assert.Throws<ChatException>(() => cara.Approve(laptop)).Message);
         foreach (var pc in new[] { anna, cara })
             Assert.Equal(IdOf("ben"), pc.People().Single(p => p.Handle == "ben" && p.IsApproved).KeyId);
+    }
+
+    [Fact]
+    public void The_approved_request_gives_the_name_even_when_a_newer_one_was_on_its_way()
+    {
+        var anna = Pc("anna");
+        Pc("cara");
+        Stranger("ben");
+        var asked = RequestOf(anna, "ben");
+        CopyNewFiles(Shared, Lagging);
+        var cara = Stranger("cara", folder: Lagging);
+        Stranger("benny", folder: Lagging, pc: "ben"); // Ben asks under another name; anna's PC hasn't got it yet
+
+        anna.Approve(asked);
+        Sync();
+
+        foreach (var ben in new[] { anna, cara }.Select(pc => pc.People().Single(p => p.KeyId == IdOf("ben"))))
+            Assert.Equal(("ben", true), (ben.Handle, ben.IsApproved));
+    }
+
+    [Fact]
+    public void A_name_asked_for_after_the_approval_keeps_the_approved_one_and_its_messages()
+    {
+        var anna = Pc("anna");
+        Stranger("ben");
+        CopyNewFiles(Shared, Lagging); // Ben's second PC, which hasn't seen the approval yet
+        anna.Approve(RequestOf(anna, "ben"));
+        var ben = Stranger("ben"); // his first PC, approved now
+        ben.Send(Via.Human, "general", "hello");
+        keys["ben-laptop"] = keys["ben"]; // his key file, used on a second PC
+        Stranger("benny", folder: Lagging, pc: "ben-laptop"); // which asks under another name
+        Sync();
+
+        Assert.Equal("ben", anna.People().Single(p => p.KeyId == IdOf("ben")).Handle);
+        Assert.Equal("hello", Assert.Single(anna.Read()).Text);
     }
 
     [Fact]

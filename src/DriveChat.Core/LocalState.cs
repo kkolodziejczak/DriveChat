@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 
 namespace DriveChat.Core;
 
-/// <summary>This PC's copy of the history and its read marks, outside OneDrive. Several processes may use it at once.</summary>
+/// <summary>This PC's copy of the history and its read marks, outside the shared folder. Several processes may use it at once.</summary>
 public sealed class LocalState : IDisposable
 {
     private readonly SqliteConnection db;

@@ -77,6 +77,7 @@ public sealed class Trust
         }
     }
 
+    /// <summary>The approved request gives the name, so every PC agrees on it whatever else the person asked for.</summary>
     private bool TryApply(SignedStatement s)
     {
         if (s.Content is not Approval approval || !approved.TryGetValue(s.KeyId, out var by)
@@ -94,8 +95,8 @@ public sealed class Trust
     public bool IsTakenFor(string? keyId, string handle) => !(keyId is not null && approved.ContainsKey(keyId)) && IsTaken(handle);
 
     /// <summary>
-    /// Other keys that wait under this name, or one that looks the same. Two of them could each be approved on another PC
-    /// before OneDrive syncs, and then those PCs would never agree who has the name.
+    /// Other keys that wait under this name, or one that looks the same. A new key asking for it is refused: it is usually the
+    /// same person on another PC, who should use their key file instead of becoming a rival for their own name.
     /// </summary>
     public IEnumerable<Person> OthersAsking(string? keyId, string handle) =>
         People.Where(p => !p.IsApproved && p.KeyId != keyId && Names.LookOf(p.Handle) == Names.LookOf(handle));

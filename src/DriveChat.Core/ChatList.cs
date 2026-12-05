@@ -12,7 +12,7 @@ public enum ChatStatus
 
 public sealed record ChatSummary(string Chat, ChatStatus Status, string? Problem, string? MyHandle, string Folder, IReadOnlyList<string> Channels);
 
-/// <summary>All chats of this PC. Commands without a chat name cover every ready chat, or find the one that is meant.</summary>
+/// <summary>All chats of this PC. Agent tools without a chat name cover every ready chat, or find the one that is meant.</summary>
 public sealed class ChatList : IDisposable
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(3);
@@ -59,20 +59,20 @@ public sealed class ChatList : IDisposable
         {
             [_] when unavailable is not null => throw new ChatException($"{unavailable.Chat} is unavailable and may have a channel '{channel}' too. Name the chat."),
             [var only] => only,
-            [] => throw new ChatException($"No chat has a channel '{channel}'. List them with the chats command."),
+            [] => throw new ChatException($"No chat has a channel '{channel}'. List them with the chats tool."),
             var several => throw new ChatException($"Several chats have a channel '{channel}'. Name the chat: {string.Join(", ", several.Select(c => c.Title))}"),
         };
     }
 
     public Chat WithMessage(Guid id) => Ready().FirstOrDefault(c => c.Read().Any(m => m.Id == id))
-        ?? throw new ChatException($"Message {id} was not found, or was deleted.");
+        ?? throw new ChatException($"Message {id} was not found.");
 
     /// <summary>Messages of the named chat, or of all ready ones.</summary>
     public IReadOnlyList<Message> Read(string? chat, string? channel, Func<Chat, string?, IReadOnlyList<Message>> read)
     {
         if (chat is not null) return read(Named(chat), channel);
         var chats = Ready().Where(c => channel is null || c.HasChannel(channel)).ToList();
-        if (chats.Count == 0 && channel is not null) throw new ChatException($"No chat has a channel '{channel}'. List them with the chats command.");
+        if (chats.Count == 0 && channel is not null) throw new ChatException($"No chat has a channel '{channel}'. List them with the chats tool.");
         return chats.SelectMany(c => read(c, channel)).OrderBy(m => m.SentAt).ThenBy(m => m.Id).ToList();
     }
 

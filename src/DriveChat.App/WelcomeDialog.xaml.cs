@@ -40,7 +40,7 @@ public partial class WelcomeDialog : Window
         var (name, folder) = (PersonName.Text.Trim(), Folder.Text.Trim());
         ContinueButton.IsEnabled = false;
         Problem.Text = "";
-        Show(PersonName, NameLine, name.Length == 0 ? null : Names.ProblemWithPersonName(name), $"Others mention you as @{Names.HandleOf(name)}");
+        Show(PersonName, NameLine, name.Length == 0 ? null : Names.ProblemWithPersonName(name), MentionedAs(name));
         Show(Folder, FolderLine, null, "");
         if (folder.Length == 0) return;
 
@@ -48,7 +48,7 @@ public partial class WelcomeDialog : Window
         if (change != changes) return;
         var check = await Task.Run(() => Settings.Check(name, folder));
         if (change != changes) return;
-        Show(PersonName, NameLine, name.Length == 0 ? null : check.NameProblem, $"Others mention you as @{Names.HandleOf(name)}");
+        Show(PersonName, NameLine, name.Length == 0 ? null : check.NameProblem, MentionedAs(name));
         Show(Folder, FolderLine, check.FolderProblem, check.Outcome ?? "");
         ContinueButton.IsEnabled = check.CanContinue;
 
@@ -58,6 +58,8 @@ public partial class WelcomeDialog : Window
             line.SetResourceReference(TextBlock.ForegroundProperty, problem is null ? "Muted" : "Danger");
             box.SetResourceReference(Control.BorderBrushProperty, problem is null ? "InputLine" : "Danger");
         }
+
+        static string MentionedAs(string name) => $"Others mention you as @{Names.HandleOf(name)}. You cannot change it later.";
     }
 
     private void UseKeyFile_Click(object sender, RoutedEventArgs e)
@@ -76,7 +78,7 @@ public partial class WelcomeDialog : Window
     {
         try
         {
-            var settings = Settings.Create(PersonName.Text.Trim(), Settings.Load()?.Chats); // the command line may have added chats meanwhile
+            var settings = Settings.Create(PersonName.Text.Trim(), Settings.Load()?.Chats); // another DriveChat window may have added chats meanwhile
             using var key = Settings.OpenKey();
             var withChat = settings.WithChat(Folder.Text.Trim(), key, startNew: true).Settings;
             withChat.RequireFreeName(); // also in those chats

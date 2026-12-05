@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Documents;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -87,11 +89,20 @@ public sealed partial class ChatTests
         var two = ChatsIn("one", "two");
         (two with { Chats = [two.Chats[0]] }).Save();
         var dialog = Activator.CreateInstance(typeof(SettingsDialog), Private, null, [Settings.Load()!], null)!;
-        two.Save(); // drivechat add-chat, while the dialog is open
-        Field<TextBox>(dialog, "PersonName").Text = "Anna-B";
+        two.Save(); // another DriveChat window adds a chat while the dialog is open
+        Field<List<ChatPlace>>(dialog, "removed").Add(two.Chats[0]);
         Call(dialog, "Save_Click", null, null);
-        Assert.Equal("Anna-B", Settings.Load()!.Name); // control: it saved
-        Assert.Equal(two.Chats, Settings.Load()!.Chats);
+        Assert.Equal([two.Chats[1]], Settings.Load()!.Chats);
+    });
+
+    [Fact]
+    public Task Settings_show_the_name_without_a_way_to_change_it() => OnUi(() =>
+    {
+        ChatsIn("one").Save();
+        var dialog = Activator.CreateInstance(typeof(SettingsDialog), Private, null, [Settings.Load()!], null)!;
+        Assert.Equal("Anna", Field<TextBlock>(dialog, "PersonName").Text);
+        Call(dialog, "Save_Click", null, null);
+        Assert.Equal("Anna", Settings.Load()!.Name);
     });
 
     [Fact]
@@ -100,7 +111,7 @@ public sealed partial class ChatTests
         var two = ChatsIn("one", "two");
         var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
         Settings.OpenKey().Dispose();
-        two.Save(); // drivechat setup and add-chat, while the dialog is open
+        two.Save(); // another DriveChat window sets up and adds a chat while the dialog is open
         Field<TextBox>(dialog, "PersonName").Text = "Anna-B";
         Field<TextBox>(dialog, "Folder").Text = two.Chats[1].Folder;
         Call(dialog, "Continue_Click", null, null);
@@ -115,7 +126,7 @@ public sealed partial class ChatTests
         UsePc("other");
         var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
         Settings.OpenKey().Dispose();
-        Settings.Create("Zed", [anna.Place]).Save(); // drivechat setup and add-chat, while the dialog is open
+        Settings.Create("Zed", [anna.Place]).Save(); // another DriveChat window sets up and adds a chat while the dialog is open
         Field<TextBox>(dialog, "PersonName").Text = "Anna";
         Field<TextBox>(dialog, "Folder").Text = Directory.CreateDirectory(Path.Combine(root, "empty")).FullName;
         Call(dialog, "Continue_Click", null, null);
@@ -132,25 +143,6 @@ public sealed partial class ChatTests
         File.WriteAllText(Path.Combine(Settings.Home, "settings.json"), "{");
         Call(dialog, "SaveKeyFile_Click", null, null);
         Assert.Contains("damaged", Field<TextBlock>(dialog, "Problem").Text);
-    });
-
-    [Fact]
-    public Task Settings_save_other_changes_while_the_name_is_taken_in_a_waiting_chat() => OnUi(() =>
-    {
-        var anna = Pc("anna");
-        Stranger("zed", pc: "first-zed");
-        anna.Approve(RequestOf(anna, "zed"));
-        UsePc("second-zed");
-        using (var key = Settings.OpenKey())
-            Settings.Create("Zed", [anna.Place]).WithChat(Directory.CreateDirectory(Path.Combine(root, "extra")).FullName, key, startNew: true).Settings.Save();
-        var dialog = Activator.CreateInstance(typeof(SettingsDialog), Private, null, [Settings.Load()!], null)!;
-        Field<TextBox>(dialog, "PersonName").Text = "Anna";
-        Call(dialog, "Save_Click", null, null);
-        Assert.Contains("already in this chat", Field<TextBlock>(dialog, "Problem").Text); // control: a new name is checked
-        Field<TextBox>(dialog, "PersonName").Text = "Zed";
-        Field<List<ChatPlace>>(dialog, "removed").Add(Settings.Load()!.Chats[1]);
-        Call(dialog, "Save_Click", null, null);
-        Assert.Equal([anna.Place], Settings.Load()!.Chats);
     });
 
     [Fact]
@@ -200,6 +192,21 @@ public sealed partial class ChatTests
     });
 
     [Fact]
+    public Task Add_chat_sits_at_the_bottom_of_the_sidebar_above_the_status_line() => OnUi(() =>
+    {
+        var window = new MainWindow(Settings.Create("Anna", []));
+        var content = (FrameworkElement)window.Content;
+        var footer = (Border)((DockPanel)Field<TextBlock>(window, "StatusText").Parent).Parent;
+        var addChat = ((DockPanel)footer.Parent).Children.OfType<Button>().Single();
+        content.Measure(new Size(760, 430));
+        content.Arrange(new Rect(0, 0, 760, 430));
+
+        var bottom = addChat.TranslatePoint(new Point(0, addChat.ActualHeight + addChat.Margin.Bottom), footer).Y;
+        Assert.Equal("+ Add chat", addChat.Content);
+        Assert.Equal(0, bottom, 0.5);
+    });
+
+    [Fact]
     public Task Welcome_shows_the_icon_sharp() => OnUi(() =>
     {
         var dialog = (WelcomeDialog)Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
@@ -232,7 +239,7 @@ public sealed partial class ChatTests
 
         name.Text = "Zed";
         await Until(() => button.IsEnabled);
-        Assert.Equal("Others mention you as @zed", nameLine.Text);
+        Assert.Equal("Others mention you as @zed. You cannot change it later.", nameLine.Text);
 
         name.Text = "Zed Nowak";
         Assert.False(button.IsEnabled); // at once, before the folder is checked again
@@ -255,12 +262,147 @@ public sealed partial class ChatTests
     });
 
     [Fact]
-    public void Agent_texts_name_the_running_program_by_its_path()
+    public void Agent_texts_register_the_running_program_as_the_mcp_server()
     {
-        var program = Environment.ProcessPath!; // DriveChat.exe is also the command
+        var registration = $"claude mcp add drivechat -- \"{Environment.ProcessPath}\" mcp";
+        Assert.Equal(registration, AgentTexts.McpCommand);
         Assert.StartsWith("---\nname: drivechat\n", AgentTexts.Skill);
-        Assert.Contains("mark-read", AgentTexts.Skill);
-        Assert.All([AgentTexts.Skill, AgentTexts.Instructions, AgentTexts.McpCommand], text => Assert.Equal(2, text.Split(program).Length));
+        Assert.Contains("mark_read", AgentTexts.Skill);
+        Assert.All([AgentTexts.Skill, AgentTexts.Instructions], text => Assert.Contains(registration, text));
+    }
+
+    [Theory]
+    [InlineData("Thanks @", 7, "")]
+    [InlineData("Thanks @Be", 7, "be")]
+    [InlineData("@an", 0, "an")]
+    public void A_mention_is_typed_after_an_at_sign_that_starts_a_word(string text, int start, string typed) =>
+        Assert.Equal(new MentionTyping.Query(start, typed), MentionTyping.At(text, text.Length));
+
+    [Theory]
+    [InlineData("mail anna@ex")] // an address, not a mention
+    [InlineData("Thanks @ben and")] // the cursor has left the name
+    [InlineData("Thanks")]
+    public void No_mention_is_typed_elsewhere(string text) => Assert.Null(MentionTyping.At(text, text.Length));
+
+    [Fact]
+    public void Choosing_a_person_replaces_what_was_typed_with_their_handle()
+    {
+        var query = MentionTyping.At("Thanks @be!", 10)!;
+        Assert.Equal(("Thanks @ben !", 12), MentionTyping.Insert("Thanks @be!", query, 10, "ben"));
+    }
+
+    [Fact]
+    public Task Typing_an_at_sign_suggests_the_other_people_in_the_chat() => OnUi(async () =>
+    {
+        var anna = Pc("anna");
+        Pc("ben");
+        Pc("benny");
+        Pc("cara");
+        Stranger("bert"); // waits; a mention would not reach him yet
+        var settings = Settings.Create("Anna", [anna.Place]);
+        var window = new MainWindow(settings);
+        var list = new ChatList(settings, () => KeyOf("anna"));
+        opened.Add(list);
+        SetField(window, "chats", list);
+        await (Task)Call(window, "Refresh")!;
+        var composer = Field<TextBox>(window, "Composer");
+        var suggestions = Field<ListBox>(window, "Suggestions");
+        string[] Shown() => suggestions.Items.Cast<Person>().Select(p => p.Handle).ToArray();
+
+        composer.Text = "Thanks @";
+        composer.CaretIndex = composer.Text.Length;
+        Assert.Equal(["ben", "benny", "cara"], Shown());
+        composer.Text = "Thanks @be";
+        composer.CaretIndex = composer.Text.Length;
+        Assert.Equal(["ben", "benny"], Shown());
+        Assert.True((bool)Call(window, "ChooseSuggestion", Key.Down)!);
+        Assert.True((bool)Call(window, "ChooseSuggestion", Key.Enter)!);
+
+        Assert.Equal("Thanks @benny ", composer.Text);
+        Assert.False(Field<Popup>(window, "SuggestionPopup").IsOpen);
+        Assert.False((bool)Call(window, "ChooseSuggestion", Key.Enter)!); // Enter sends again
+    });
+
+    private static Message MessageBy(string name, string text, Guid? replyTo = null) =>
+        new(Guid.NewGuid(), "c", "general", name.ToLowerInvariant(), name, Via.Human, DateTimeOffset.UtcNow, text, replyTo, null);
+
+    [Fact]
+    public void A_reply_quotes_the_first_line_of_what_it_answers()
+    {
+        var original = MessageBy("Anna", "Can you send the plan?\nIt is for Friday.");
+        Assert.Equal("Anna: Can you send the plan?", new MessageRow(MessageBy("Ben", "Yes", original.Id), original, false, false).Quote);
+        Assert.Equal("a message you don't have", new MessageRow(MessageBy("Ben", "Yes", Guid.NewGuid()), null, false, false).Quote);
+    }
+
+    [Theory]
+    [InlineData(1, "1 earlier message has not synced yet")]
+    [InlineData(3, "3 earlier messages have not synced yet")]
+    public void A_gap_says_how_many_messages_are_on_their_way(int missing, string text) =>
+        Assert.Equal(text, new MessageRow(MessageBy("Ben", "late"), null, false, false) { MissingBefore = missing }.Gap);
+
+    [Fact]
+    public void My_message_shows_who_has_seen_it()
+    {
+        MessageRow Mine(Seen? seen) => new(MessageBy("Anna", "hi"), null, true, false) { Seen = seen };
+
+        Assert.Equal("Seen by Ben · Not yet: Cara", Mine(new Seen(["Ben"], ["Cara"])).SeenText);
+        Assert.Equal("Seen by everyone", Mine(new Seen(["Ben", "Cara"], [])).SeenText);
+        Assert.Equal("Not seen yet", Mine(new Seen([], ["Ben"])).SeenText);
+        Assert.Null(Mine(null).SeenText); // someone else's message, or nobody else in the chat
+        Assert.Null(Mine(new Seen([], [])).SeenText);
+    }
+
+    [Fact]
+    public Task Clicking_a_quote_shows_the_original() => OnUi(async () =>
+    {
+        var anna = Pc("anna");
+        var ben = Pc("ben");
+        var original = anna.Send(Via.Human, "general", "Can you send the plan?");
+        for (var i = 0; i < 30; i++) anna.Send(Via.Human, "general", $"filler {i}");
+        var reply = ben.Reply(Via.Human, original.Id, "Here it is.");
+        var settings = Settings.Create("Anna", [anna.Place]);
+        var window = new MainWindow(settings);
+        var list = new ChatList(settings, () => KeyOf("anna"));
+        opened.Add(list);
+        SetField(window, "chats", list);
+        await (Task)Call(window, "Refresh")!;
+        var rows = (List<MessageRow>)Field<ListBox>(window, "MessageList").ItemsSource;
+
+        Call(window, "Quote_Click", new TextBlock { DataContext = rows.Single(r => r.Message.Id == reply.Id) }, null);
+
+        Assert.True(rows.Single(r => r.Message.Id == original.Id).IsFlashing);
+    });
+
+    [Fact]
+    public void Showing_a_channel_in_the_window_tells_the_others_it_was_seen()
+    {
+        Pc("anna").Send(Via.Human, "general", "hi");
+        var ben = Pc("ben");
+        var view = typeof(MainWindow).GetMethod("View", BindingFlags.NonPublic | BindingFlags.Static)!;
+        view.Invoke(null, [ben, null, null]);
+        Assert.Empty(SeenFiles(Shared)); // control: a channel not shown is not seen
+        view.Invoke(null, [ben, "general", null]);
+        Assert.Single(SeenFiles(Shared));
+    }
+
+    [Fact]
+    public void Edit_is_offered_only_on_own_messages_in_their_first_minutes()
+    {
+        MessageRow Row(bool mine, TimeSpan age) => new(new Message(Guid.NewGuid(), "c", "general", "anna", "Anna", Via.Human,
+            DateTimeOffset.UtcNow - age, "hi", null, null), null, mine, false);
+
+        Assert.True(Row(mine: true, TimeSpan.FromSeconds(5)).CanEdit); // control
+        Assert.False(Row(mine: true, Message.EditWindow + TimeSpan.FromSeconds(5)).CanEdit);
+        Assert.False(Row(mine: false, TimeSpan.FromSeconds(5)).CanEdit);
+    }
+
+    [Theory]
+    [InlineData("chats")] // a command of the 0.1.0 draft, from texts copied then
+    [InlineData("mcp", "--verbose")]
+    public void Arguments_other_than_mcp_exit_at_once_without_a_window(params string[] args)
+    {
+        Assert.Null(DriveChat.Cli.McpHost.Start([])); // control: no arguments open the window
+        Assert.Equal(2, DriveChat.Cli.McpHost.Start(args));
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using DriveChat.Cli;
 using DriveChat.Core;
+using ModelContextProtocol;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
@@ -56,10 +57,12 @@ public sealed partial class ChatTests : IDisposable
     private static string[] MessageFiles(string folder) =>
         Directory.GetFiles(Path.Combine(folder, "channels"), "*.json", SearchOption.AllDirectories);
 
-    private void ForgeAs(string pc, ChatEvent content)
+    private Guid ForgeAs(string pc, ChatEvent content)
     {
         using var key = KeyOf(pc);
-        new SharedFolder(Shared).WriteEvent(SignedFile.Sign(key, content.ToJson()), content);
+        var file = SignedFile.Sign(key, content.ToJson());
+        new SharedFolder(Shared).WriteEvent(file, content);
+        return file.Id;
     }
 
     private void ForgeAs(string pc, Statement content)
@@ -156,18 +159,30 @@ public sealed partial class ChatTests : IDisposable
     }
 
     [Fact]
-    public void Edit_and_delete_reach_others_and_only_work_on_own_messages()
+    public void Edits_reach_others_and_only_work_on_own_messages()
     {
         var anna = Pc("anna");
         var ben = Pc("ben");
         var id = anna.Send(Via.Human, "general", "first").Id;
         Assert.Throws<ChatException>(() => ben.Edit(Via.Human, id, "x"));
-        Assert.Throws<ChatException>(() => ben.Delete(Via.Human, id));
         anna.Edit(Via.Agent, id, "second");
         var seen = Assert.Single(ben.Read("general"));
         Assert.Equal(("second", Via.Agent), (seen.Text, seen.EditedVia));
-        anna.Delete(Via.Human, id);
-        Assert.Empty(ben.Read("general"));
+    }
+
+    [Fact]
+    public void A_message_can_be_edited_only_in_its_first_minutes()
+    {
+        var anna = Pc("anna");
+        var ben = Pc("ben");
+        var sentAt = DateTimeOffset.UtcNow - Message.EditWindow - TimeSpan.FromMinutes(1);
+        var id = ForgeAs("anna", PostAs("anna") with { SentAt = sentAt, Text = "first" });
+
+        Assert.Contains("Too late", Assert.Throws<ChatException>(() => anna.Edit(Via.Human, id, "second")).Message);
+        ForgeAs("anna", new Edit { Team = anna.Place.Team, Channel = "general", Sender = "anna", Via = Via.Human, SentAt = sentAt + Message.EditWindow + TimeSpan.FromSeconds(1), Target = id, Text = "late" });
+        ForgeAs("anna", new Edit { Team = anna.Place.Team, Channel = "general", Sender = "anna", Via = Via.Human, SentAt = sentAt + Message.EditWindow, Target = id, Text = "in time" });
+
+        Assert.Equal("in time", Assert.Single(ben.Read("general")).Text);
     }
 
     [Fact]
@@ -387,15 +402,15 @@ public sealed partial class ChatTests : IDisposable
     }
 
     [Fact]
-    public void Approved_person_cannot_write_or_delete_as_someone_else()
+    public void Approved_person_cannot_write_or_edit_as_someone_else()
     {
         var anna = Pc("anna");
         Pc("ben");
         var cara = Pc("cara");
         var id = anna.Send(Via.Human, "general", "stay").Id;
         ForgeAs("ben", PostAs("anna"));
-        ForgeAs("ben", new Delete { Team = anna.Place.Team, Channel = "general", Sender = "anna", Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Target = id });
-        ForgeAs("ben", new Delete { Team = anna.Place.Team, Channel = "general", Sender = "ben", Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Target = id });
+        ForgeAs("ben", new Edit { Team = anna.Place.Team, Channel = "general", Sender = "anna", Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Target = id, Text = "changed" });
+        ForgeAs("ben", new Edit { Team = anna.Place.Team, Channel = "general", Sender = "ben", Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Target = id, Text = "changed" });
         Assert.Equal("stay", Assert.Single(cara.Read("general")).Text);
     }
 
@@ -440,6 +455,15 @@ public sealed partial class ChatTests : IDisposable
         Assert.Empty(anna.Waiting());
         using var own = KeyOf("anna"); // the same key, for example after a reinstall
         Assert.Single(Settings.Create("Anna").WithChat(Shared, own, startNew: true).Settings.Chats);
+    }
+
+    [Fact]
+    public void Someone_waiting_under_a_name_does_not_block_a_key_already_approved_in_the_chat()
+    {
+        Pc("anna");
+        Stranger("ben");
+        using var anna = KeyOf("anna"); // approved as anna; her settings name is Ben, as set on another PC with her key file
+        Assert.Single(Settings.Create("Ben").WithChat(Shared, anna, startNew: false).Settings.Chats);
     }
 
     [Fact]
@@ -654,7 +678,7 @@ public sealed partial class ChatTests : IDisposable
     {
         var anna = Pc("anna");
         Directory.Delete(Shared, true);
-        Assert.Contains("OneDrive", Assert.Throws<ChatException>(() => anna.Send(Via.Human, "general", "x")).Message);
+        Assert.Contains("cloud storage", Assert.Throws<ChatException>(() => anna.Send(Via.Human, "general", "x")).Message);
     }
 
     // Several chats
@@ -676,7 +700,7 @@ public sealed partial class ChatTests : IDisposable
     }
 
     [Fact]
-    public void Chats_are_separate_but_one_command_covers_all()
+    public void Chats_are_separate_but_one_agent_call_covers_all()
     {
         var chats = TwoChats(out _);
         chats.Named("private").CreateChannel("secret");
@@ -966,27 +990,42 @@ public sealed partial class ChatTests : IDisposable
         return writer.Encode();
     }
 
-    private static async Task<string> Cli(string line, string input = "") => await Commands.Run(line.Split(' '), new StringReader(input));
-
     [Fact]
-    public async Task Commands_start_a_chat_send_read_and_claim()
+    public void Agent_tools_read_claim_and_send()
     {
         UsePc("anna");
         Directory.CreateDirectory(Shared);
-        await Cli("setup --name Anna");
-        Assert.Contains("No chat is added yet", (await Assert.ThrowsAsync<ChatException>(() => Cli("people"))).Message);
-        await Assert.ThrowsAsync<ChatException>(() => Cli("read --chat x"));
-        Assert.Contains("empty", (await Assert.ThrowsAsync<ChatException>(() => Cli($"add-chat {Shared}"))).Message);
-        await Cli($"add-chat {Shared} --new");
-        var sent = JsonNode.Parse(await Cli("send general - --as human", "two\nlines"))!;
-        var id = (string)sent["id"]!;
-        Assert.Equal("two\nlines", (string)JsonNode.Parse(await Cli("read --new"))![0]!["text"]!);
-        Assert.Contains(id, await Cli($"mark-read {id}"));
-        Assert.DoesNotContain(id, await Cli($"mark-read {id}"));
-        Assert.Equal("agent", (string)JsonNode.Parse(await Cli("send general -- --new"))!["via"]!);
-        await Assert.ThrowsAsync<ChatException>(() => Cli($"reply {id} hi --chat nonexistent"));
-        await Assert.ThrowsAsync<ChatException>(() => Cli("read --limit 0"));
-        await Assert.ThrowsAsync<ChatException>(() => Cli("approve x"));
-        Assert.Contains("removed", await Cli("remove-chat shared"));
+        Settings.Create("Anna").Save();
+        using var live = new LiveChats();
+        Assert.Contains("No chat is added yet", Assert.Throws<McpException>(() => new ChatTools(live).People()).Message);
+        using var key = Settings.OpenKey();
+        var (settings, place) = Settings.Create("Anna").WithChat(Shared, key, startNew: true);
+        settings.Save();
+        using var chats = new ChatList(settings);
+        chats.At(place).AskToJoin();
+        var tools = new ChatTools(live);
+
+        var id = chats.At(place).Send(Via.Human, "general", "two\nlines").Id.ToString();
+        Assert.Equal("two\nlines", (string)JsonNode.Parse(tools.Read(onlyNew: true))![0]!["text"]!);
+        Assert.Contains(id, tools.MarkRead([Guid.Parse(id)]));
+        Assert.DoesNotContain(id, tools.MarkRead([Guid.Parse(id)])); // another session claimed it already
+        Assert.Equal("agent", (string)JsonNode.Parse(tools.Send("general", "--new"))!["via"]!);
+        Assert.Throws<McpException>(() => tools.People("nonexistent"));
+        Assert.Throws<McpException>(() => tools.Send("nonexistent", "hi"));
+    }
+
+    [Fact]
+    public void Agent_tools_stop_using_a_chat_removed_in_the_window()
+    {
+        var settings = SavedPc();
+        var chat = OpenSaved();
+        using var live = new LiveChats();
+        var tools = new ChatTools(live);
+        Assert.Equal("agent", (string)JsonNode.Parse(tools.Send("general", "before"))!["via"]!); // control
+
+        (settings with { Chats = [] }).Save(); // removed in the window, while the agent runs
+
+        Assert.Throws<McpException>(() => tools.Send("general", "after"));
+        Assert.Equal(["before"], chat.Read("general").Select(m => m.Text));
     }
 }

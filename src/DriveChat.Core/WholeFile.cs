@@ -2,7 +2,7 @@ using System.Text;
 
 namespace DriveChat.Core;
 
-/// <summary>Writes a file that others, such as OneDrive, only ever see complete. Several programs may write at once.</summary>
+/// <summary>Writes a file that others, such as a sync app, only ever see complete. Several programs may write at once.</summary>
 internal static class WholeFile
 {
     /// <summary>Keeps the file when it is already there.</summary>

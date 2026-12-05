@@ -15,7 +15,6 @@ public enum Via
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(Post), "post")]
 [JsonDerivedType(typeof(Edit), "edit")]
-[JsonDerivedType(typeof(Delete), "delete")]
 public abstract record ChatEvent
 {
     public const int MaxTextLength = 20_000;
@@ -55,22 +54,23 @@ public abstract record ChatEvent
 
 public sealed record Post : ChatEvent
 {
+    public const int MaxAfter = 8;
+
     public required string Text { get; init; }
     public Guid? ReplyTo { get; init; }
-    protected override bool HasValidContent => IsValidText(Text);
+
+    /// <summary>The newest posts in the channel that the sender's PC had: a PC that lacks one knows it is still on its way.</summary>
+    public IReadOnlyList<Guid> After { get; init; } = [];
+
+    protected override bool HasValidContent => IsValidText(Text) && After.Count <= MaxAfter;
 }
 
+/// <summary>Counts only within <see cref="Message.EditWindow"/> after the post.</summary>
 public sealed record Edit : ChatEvent
 {
     public required Guid Target { get; init; }
     public required string Text { get; init; }
     protected override bool HasValidContent => IsValidText(Text);
-}
-
-public sealed record Delete : ChatEvent
-{
-    public required Guid Target { get; init; }
-    protected override bool HasValidContent => true;
 }
 
 public sealed record SignedEvent(Guid Id, string KeyId, ChatEvent Content);
