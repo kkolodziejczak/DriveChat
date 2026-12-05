@@ -3,6 +3,8 @@
 `.\build.ps1` runs the tests and publishes `dist\`. CI (`.github/workflows/ci.yml`) runs it on every
 pull request and push to `master`.
 
+`.\bench.ps1` measures a chat with 1,000 to 10,000 messages (load, refresh, sizes); it is not part of the build.
+
 ## Releasing (maintainer only)
 
 1. Set `<Version>` in `Directory.Build.props` and add `.github/release-notes/vX.Y.Z.md` (see the
