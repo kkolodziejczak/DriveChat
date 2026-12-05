@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using DriveChat.Cli;
 using DriveChat.Core;
+using ModelContextProtocol;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
@@ -966,27 +967,24 @@ public sealed partial class ChatTests : IDisposable
         return writer.Encode();
     }
 
-    private static async Task<string> Cli(string line, string input = "") => await Commands.Run(line.Split(' '), new StringReader(input));
-
     [Fact]
-    public async Task Commands_start_a_chat_send_read_and_claim()
+    public void Agent_tools_read_claim_and_send()
     {
         UsePc("anna");
         Directory.CreateDirectory(Shared);
-        await Cli("setup --name Anna");
-        Assert.Contains("No chat is added yet", (await Assert.ThrowsAsync<ChatException>(() => Cli("people"))).Message);
-        await Assert.ThrowsAsync<ChatException>(() => Cli("read --chat x"));
-        Assert.Contains("empty", (await Assert.ThrowsAsync<ChatException>(() => Cli($"add-chat {Shared}"))).Message);
-        await Cli($"add-chat {Shared} --new");
-        var sent = JsonNode.Parse(await Cli("send general - --as human", "two\nlines"))!;
-        var id = (string)sent["id"]!;
-        Assert.Equal("two\nlines", (string)JsonNode.Parse(await Cli("read --new"))![0]!["text"]!);
-        Assert.Contains(id, await Cli($"mark-read {id}"));
-        Assert.DoesNotContain(id, await Cli($"mark-read {id}"));
-        Assert.Equal("agent", (string)JsonNode.Parse(await Cli("send general -- --new"))!["via"]!);
-        await Assert.ThrowsAsync<ChatException>(() => Cli($"reply {id} hi --chat nonexistent"));
-        await Assert.ThrowsAsync<ChatException>(() => Cli("read --limit 0"));
-        await Assert.ThrowsAsync<ChatException>(() => Cli("approve x"));
-        Assert.Contains("removed", await Cli("remove-chat shared"));
+        Assert.Contains("No chat is added yet", Assert.Throws<McpException>(() => new ChatTools(new ChatList(Settings.Create("Anna"))).People()).Message);
+        using var key = Settings.OpenKey();
+        var (settings, place) = Settings.Create("Anna").WithChat(Shared, key, startNew: true);
+        using var chats = new ChatList(settings);
+        chats.At(place).AskToJoin();
+        var tools = new ChatTools(chats);
+
+        var id = chats.At(place).Send(Via.Human, "general", "two\nlines").Id.ToString();
+        Assert.Equal("two\nlines", (string)JsonNode.Parse(tools.Read(onlyNew: true))![0]!["text"]!);
+        Assert.Contains(id, tools.MarkRead([Guid.Parse(id)]));
+        Assert.DoesNotContain(id, tools.MarkRead([Guid.Parse(id)])); // another session claimed it already
+        Assert.Equal("agent", (string)JsonNode.Parse(tools.Send("general", "--new"))!["via"]!);
+        Assert.Throws<McpException>(() => tools.People("nonexistent"));
+        Assert.Throws<McpException>(() => tools.Send("nonexistent", "hi"));
     }
 }

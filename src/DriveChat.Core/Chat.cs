@@ -94,9 +94,6 @@ public sealed class Chat : IDisposable
             var person = trust.People.FirstOrDefault(p => p.RequestId == requestId) ?? throw new ChatException("This request was replaced by a newer one.");
             if (person.IsApproved) return;
             if (trust.IsTaken(person.Handle)) throw new ChatException($"{person.Name} is already used here. Ask them to choose another name.");
-            var ignored = State().IgnoredRequests();
-            if (trust.OthersAsking(person.KeyId, person.Handle).Any(p => !ignored.Contains(p.RequestId)))
-                throw new ChatException($"Two PCs ask to join as {person.Name}. Ask {person.Name} which one is theirs, and Ignore the other first.");
             Publish(new Approval { Team = Place.Team, At = DateTimeOffset.UtcNow, RequestId = requestId });
         }
     }

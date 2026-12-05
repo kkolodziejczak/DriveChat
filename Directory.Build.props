@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <!-- SourceLink of the .NET 10 SDK refuses the SHA-256 commit ids of this repository. -->
     <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>

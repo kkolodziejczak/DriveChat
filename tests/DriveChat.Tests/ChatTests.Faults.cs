@@ -2,7 +2,6 @@ using System.Formats.Asn1;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json.Nodes;
-using DriveChat.Cli;
 using DriveChat.Core;
 using Microsoft.Data.Sqlite;
 
@@ -424,23 +423,24 @@ public sealed partial class ChatTests
     }
 
     [Fact]
-    public async Task Adding_a_new_chat_in_a_folder_that_held_another_one_works()
+    public void Adding_a_new_chat_in_a_folder_that_held_another_one_works()
     {
         UsePc("anna");
         Directory.CreateDirectory(Shared);
-        await Commands.Run(["setup", "--name", "Anna"], TextReader.Null);
-        Assert.Contains("ready", await Commands.Run(["add-chat", Shared, "--new"], TextReader.Null)); // control
+        using var key = Settings.OpenKey();
+        var settings = Settings.Create("Anna").WithChat(Shared, key, startNew: true).Settings; // control
         foreach (var d in Directory.GetDirectories(Shared)) Directory.Delete(d, true);
-        var problem = await Record.ExceptionAsync(() => Commands.Run(["add-chat", Shared, "--new"], TextReader.Null));
+        var problem = Record.Exception(() => settings.WithChat(Shared, key, startNew: true));
         Assert.True(problem is null or ChatException, $"Crashed: {problem?.GetType().Name}: {problem?.Message}");
     }
 
     [Fact]
-    public async Task Adding_a_chat_without_a_path_is_refused_with_a_message()
+    public void Adding_a_chat_without_a_path_is_refused_with_a_message()
     {
         UsePc("anna");
-        await Commands.Run(["setup", "--name", "Anna"], TextReader.Null);
-        await Assert.ThrowsAsync<ChatException>(() => Commands.Run(["add-chat", Path.Combine(root, "gone")], TextReader.Null)); // control
-        await Assert.ThrowsAsync<ChatException>(() => Commands.Run(["add-chat", ""], TextReader.Null));
+        using var key = Settings.OpenKey();
+        var settings = Settings.Create("Anna");
+        Assert.Throws<ChatException>(() => settings.WithChat(Path.Combine(root, "gone"), key, startNew: false)); // control
+        Assert.Throws<ChatException>(() => settings.WithChat("", key, startNew: false));
     }
 }

@@ -82,7 +82,7 @@ public partial class SettingsDialog : Window
     {
         try
         {
-            // From disk, because the command line may have added chats while this was open.
+            // From disk, because another DriveChat window may have added chats while this was open.
             var chats = (Settings.Load() ?? settings).Chats.Except(removed).ToList();
             var changed = Settings.Create(PersonName.Text.Trim(), chats);
             if (changed.Name != settings.Name) changed.RequireFreeName(); // a name kept is not taken from anyone

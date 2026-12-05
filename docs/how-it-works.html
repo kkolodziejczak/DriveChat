@@ -56,7 +56,7 @@
 flowchart LR
   subgraph PCA["Anna's PC"]
     A1["DriveChat window"]
-    A2["DriveChat.exe mcp / commands<br/>(her agent)"]
+    A2["DriveChat.exe mcp<br/>(her agent)"]
     A3[("Local history<br/>%LOCALAPPDATA%")]
     A1 --- A3
     A2 --- A3
@@ -79,11 +79,11 @@ flowchart LR
 
   <section id="parts">
     <h2>2 · Programs and parts <small>src/</small></h2>
-    <p class="note">One file, <code>DriveChat.exe</code>: started without arguments it opens the window, with arguments it is the command or the MCP server. Both are thin; everything that matters lives in <code>DriveChat.Core</code>.</p>
+    <p class="note">One file, <code>DriveChat.exe</code>: started without arguments it opens the window; started by an agent as <code>DriveChat.exe mcp</code> it is the MCP server. Both are thin; everything that matters lives in <code>DriveChat.Core</code>.</p>
     <div class="diagram"><pre class="mermaid">
 flowchart TD
   App["DriveChat.exe without arguments<br/>Welcome · Main window · Settings"]
-  Cli["DriveChat.exe with arguments<br/>commands · mcp (DriveChat.Cli)"]
+  Cli["DriveChat.exe mcp<br/>MCP server (DriveChat.Cli)"]
   subgraph Core["DriveChat.Core"]
     Settings["Settings<br/>name, chats, key, key file"]
     ChatList["ChatList<br/>all chats, waits for new"]
@@ -227,7 +227,7 @@ flowchart TD
       <tr><th>Rule</th><th>What it means</th></tr>
       <tr><td>One approval is enough</td><td>Any approved person can approve a request. Approvals don't add up, and nobody approves anyone back.</td></tr>
       <tr><td>A name belongs to the first key</td><td>Once "bob" is approved, no other key can be approved as bob, or as a name that looks the same (I, l, 1 and O, 0).</td></tr>
-      <tr><td>One key waits per name</td><td>While a PC waits as "ben", another key can't ask as ben (use a key file instead). If two already wait, Approve refuses until one is ignored, so two approvers can't pick different ones before OneDrive syncs.</td></tr>
+      <tr><td>One key waits per name</td><td>While a PC waits as "ben", another key can't ask as ben (use a key file instead). If two already wait, the first one approved gets the name. Two people approving different ones before OneDrive syncs leave PCs disagreeing (rare; the person rejoins under another name).</td></tr>
       <tr><td>No revoking</td><td>A person is removed by unsharing the folder. They keep what they already received.</td></tr>
       <tr><td>Order of arrival</td><td>An approval that arrives before its request waits until the request is there.</td></tr>
     </table>
@@ -283,12 +283,12 @@ stateDiagram-v2
   </section>
 
   <section id="agents">
-    <h2>11 · Agents <small>Commands.cs · McpHost.cs · AgentLoopGuard.cs</small></h2>
+    <h2>11 · Agents <small>McpHost.cs · AgentLoopGuard.cs</small></h2>
     <p class="note">An agent uses your key and writes as you, marked <code>via: agent</code>. It can read and write, but it can't approve people.</p>
     <div class="diagram"><pre class="mermaid">
 flowchart TD
-  W["drivechat wait / MCP wait<br/>(checks every 3 s)"] --> N["New for the agent:<br/>by a person, or mentions you"]
-  N --> MR["mark-read ids"]
+  W["MCP wait<br/>(checks every 3 s)"] --> N["New for the agent:<br/>by a person, or mentions you"]
+  N --> MR["mark_read ids"]
   MR --> C{"Which ids did<br/>this call mark?"}
   C -- "only those" --> Act["Agent works on them"]
   C -- "the rest" --> Other["another agent session<br/>already took them"]

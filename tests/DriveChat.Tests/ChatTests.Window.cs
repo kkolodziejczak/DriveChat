@@ -255,12 +255,13 @@ public sealed partial class ChatTests
     });
 
     [Fact]
-    public void Agent_texts_name_the_running_program_by_its_path()
+    public void Agent_texts_register_the_running_program_as_the_mcp_server()
     {
-        var program = Environment.ProcessPath!; // DriveChat.exe is also the command
+        var registration = $"claude mcp add drivechat -- \"{Environment.ProcessPath}\" mcp";
+        Assert.Equal(registration, AgentTexts.McpCommand);
         Assert.StartsWith("---\nname: drivechat\n", AgentTexts.Skill);
-        Assert.Contains("mark-read", AgentTexts.Skill);
-        Assert.All([AgentTexts.Skill, AgentTexts.Instructions, AgentTexts.McpCommand], text => Assert.Equal(2, text.Split(program).Length));
+        Assert.Contains("mark_read", AgentTexts.Skill);
+        Assert.All([AgentTexts.Skill, AgentTexts.Instructions], text => Assert.Contains(registration, text));
     }
 
     [Fact]
