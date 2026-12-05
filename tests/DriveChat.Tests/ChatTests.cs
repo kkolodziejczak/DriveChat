@@ -678,7 +678,7 @@ public sealed partial class ChatTests : IDisposable
     {
         var anna = Pc("anna");
         Directory.Delete(Shared, true);
-        Assert.Contains("OneDrive", Assert.Throws<ChatException>(() => anna.Send(Via.Human, "general", "x")).Message);
+        Assert.Contains("cloud storage", Assert.Throws<ChatException>(() => anna.Send(Via.Human, "general", "x")).Message);
     }
 
     // Several chats

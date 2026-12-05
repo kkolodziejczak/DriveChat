@@ -335,8 +335,8 @@ public sealed partial class ChatTests
     }
 
     [Theory]
-    [InlineData(1, "1 earlier message is still on its way from OneDrive")]
-    [InlineData(3, "3 earlier messages are still on their way from OneDrive")]
+    [InlineData(1, "1 earlier message has not synced yet")]
+    [InlineData(3, "3 earlier messages have not synced yet")]
     public void A_gap_says_how_many_messages_are_on_their_way(int missing, string text) =>
         Assert.Equal(text, new MessageRow(MessageBy("Ben", "late"), null, false, false) { MissingBefore = missing }.Gap);
 

@@ -189,7 +189,7 @@ public sealed class Chat : IDisposable
 
     private Post PostOf(Guid id) => (Post)events[id].Content;
 
-    /// <summary>Posts that name posts this PC has not received yet, with how many: OneDrive is still bringing those.</summary>
+    /// <summary>Posts that name posts this PC has not received yet, with how many: the sync is still bringing those.</summary>
     public IReadOnlyDictionary<Guid, int> MissingBefore(string channel)
     {
         lock (gate)

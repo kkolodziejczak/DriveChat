@@ -8,7 +8,7 @@ public sealed partial class ChatTests
     private Post PostIn(Guid id) =>
         (Post)ChatEvent.Parse(SignedFile.ParseOwnCache(File.ReadAllText(Directory.GetFiles(root, $"{id}.json", SearchOption.AllDirectories)[0]))!.Payload)!;
 
-    /// <summary>OneDrive brings this one file.</summary>
+    /// <summary>The sync brings this one file.</summary>
     private static void CopyFile(Guid id, string from, string to)
     {
         var file = Directory.GetFiles(from, $"{id}.json", SearchOption.AllDirectories).Single();
@@ -29,7 +29,7 @@ public sealed partial class ChatTests
         var cara = Stranger("cara", folder: Lagging);
 
         var fromAnna = anna.Send(Via.Human, "general", "from anna").Id;
-        var fromCara = cara.Send(Via.Human, "general", "from cara").Id; // before OneDrive brought anna's
+        var fromCara = cara.Send(Via.Human, "general", "from cara").Id; // before the sync brought anna's
         Sync();
         var both = anna.Send(Via.Human, "general", "after both").Id;
 
@@ -49,7 +49,7 @@ public sealed partial class ChatTests
         var early = ben.Send(Via.Human, "general", "early").Id;
         var late = ben.Send(Via.Human, "general", "late").Id;
 
-        CopyFile(late, Lagging, Shared); // OneDrive brings the later one first
+        CopyFile(late, Lagging, Shared); // the sync brings the later one first
         Assert.Equal(1, anna.MissingBefore("general")[late]);
 
         CopyFile(early, Lagging, Shared);

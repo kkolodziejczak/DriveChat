@@ -62,14 +62,14 @@ public sealed class MessageRow(Message message, Message? original, bool isMine, 
         }
     }
 
-    /// <summary>Posts this one names that OneDrive has not brought yet.</summary>
+    /// <summary>Posts this one names that have not synced to this PC yet.</summary>
     public int MissingBefore { get; init; }
 
     public string? Gap => MissingBefore switch
     {
         0 => null,
-        1 => "1 earlier message is still on its way from OneDrive",
-        var n => $"{n} earlier messages are still on their way from OneDrive",
+        1 => "1 earlier message has not synced yet",
+        var n => $"{n} earlier messages have not synced yet",
     };
 
     public bool HasGap => Gap is not null;

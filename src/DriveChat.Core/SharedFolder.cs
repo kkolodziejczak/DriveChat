@@ -6,7 +6,7 @@ public enum FolderContents { Missing, Empty, Chat, Other }
 
 public sealed record ScanResult(IReadOnlyList<SignedFile> Files, int Unreadable);
 
-/// <summary>The OneDrive side: channels are folders, and every event is its own signed file that is never changed.</summary>
+/// <summary>The shared side: channels are folders, and every event is its own signed file that is never changed.</summary>
 public sealed class SharedFolder(string root)
 {
     public const string FirstChannel = "general";
@@ -23,7 +23,7 @@ public sealed class SharedFolder(string root)
     {
         if (!Directory.Exists(root)) return FolderContents.Missing;
         if (File.Exists(TeamPath)) return FolderContents.Chat;
-        // Windows and OneDrive put hidden files such as desktop.ini into folders.
+        // Windows and sync apps put hidden files such as desktop.ini into folders.
         var visible = new DirectoryInfo(root).EnumerateFileSystemInfos().Where(f => !f.Attributes.HasFlag(FileAttributes.Hidden)).Select(f => f.FullName).ToList();
         return visible.Count == 0 ? FolderContents.Empty
             : visible.All(p => p == trustRoot || p == channelsRoot || p == seenRoot) ? FolderContents.Chat // still downloading
@@ -49,7 +49,7 @@ public sealed class SharedFolder(string root)
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>Asks OneDrive to keep this chat's files on this PC, so they can be read offline.</summary>
+    /// <summary>Asks the sync app, through Windows, to keep this chat's files on this PC, so they can be read offline.</summary>
     public void KeepOnThisDevice()
     {
         foreach (var path in new[] { channelsRoot, trustRoot })
@@ -105,7 +105,7 @@ public sealed class SharedFolder(string root)
         WholeFile.Replace(Path.Combine(directory, $"{file.KeyId}.json"), file.ToJson());
     }
 
-    /// <summary>Every receipt for the channel, OneDrive's conflict copies too; a receipt being written is skipped until the next read.</summary>
+    /// <summary>Every receipt for the channel, the sync app's conflict copies too; a receipt being written is skipped until the next read.</summary>
     public IReadOnlyList<(SignedFile File, SeenUpTo Content)> ReadSeen(string team, string channel)
     {
         var directory = Path.Combine(seenRoot, channel);
@@ -139,7 +139,7 @@ public sealed class SharedFolder(string root)
         var trust = Unknown(trustRoot).ToList();
         var events = onlyTrust ? [] : Channels().SelectMany(c => Unknown(Path.Combine(channelsRoot, c))).ToList();
 
-        // Opening a file is slow under OneDrive and virus scanners, so a first read of long history needs parallel reads.
+        // Opening a file is slow under sync apps and virus scanners, so a first read of long history needs parallel reads.
         var files = trust.Select(f => (f.Id, f.Path, IsTrust: true)).Concat(events.Select(f => (f.Id, f.Path, IsTrust: false)))
             .AsParallel().WithDegreeOfParallelism(Math.Min(16, 2 * Environment.ProcessorCount))
             .Select(f => (File: TryRead(f.Path, f.Id), f.IsTrust))
@@ -176,13 +176,13 @@ public sealed class SharedFolder(string root)
         {
             return new FileInfo(path).Length > MaxFileBytes ? null : SignedFile.Verify(File.ReadAllText(path), id);
         }
-        // Not downloaded yet, or locked by OneDrive: the caller counts it and the next scan tries again.
+        // Not downloaded yet, or locked by the sync app: the caller counts it and the next scan tries again.
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
     }
 
     private void RequireAvailable()
     {
-        if (!Directory.Exists(root)) throw new ChatException($"Chat folder not found: {root}. Check that OneDrive is running. If the folder moved, add the chat again from its new place.");
+        if (!Directory.Exists(root)) throw new ChatException($"Chat folder not found: {root}. Check that your cloud storage app is running. If the folder moved, add the chat again from its new place.");
     }
 }

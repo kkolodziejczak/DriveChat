@@ -80,7 +80,7 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
 
     private const int MaxKeyFileBytes = 1024 * 1024;
 
-    // OneDrive folders lie in the user's folder, whose name differs between PCs.
+    // Synced folders usually lie in the user's folder, whose name differs between PCs.
     private const string UserFolder = "%USERPROFILE%";
     private static string ThisUserFolder => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
@@ -127,7 +127,7 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
 
     /// <summary>
     /// Someone else has the name, or another key waits for it: two of them could each be approved on another PC before
-    /// OneDrive syncs. The key is opened only when the name is in use.
+    /// the folder syncs. The key is opened only when the name is in use.
     /// </summary>
     private static string? NameProblemIn(Trust trust, string name, Func<string?> myKeyId)
     {
@@ -147,7 +147,7 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
     public (Settings Settings, ChatPlace Chat) WithChat(string folder, IdentityKey key, bool startNew)
     {
         (folder, var shared, var found) = Open(folder);
-        if (found is null && !startNew) throw new ChatException("This folder is empty. Start a new chat there, or wait until OneDrive has downloaded the chat.");
+        if (found is null && !startNew) throw new ChatException("This folder is empty. Start a new chat there, or wait until your cloud storage has synced the chat.");
         if (found is not null && NameProblemIn(shared.ReadTrust(found), Name, () => key.Id) is { } problem) throw new ChatException(problem);
         var team = found ?? shared.StartChat(key);
         var place = new ChatPlace(folder, team);
@@ -165,7 +165,7 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
         var shared = new SharedFolder(folder);
         return shared.Contents() switch
         {
-            FolderContents.Chat => (folder, shared, shared.FindTeam() ?? throw new ChatException("This chat is still downloading. Try again when OneDrive has finished.")),
+            FolderContents.Chat => (folder, shared, shared.FindTeam() ?? throw new ChatException("This chat is still downloading. Try again when your cloud storage has finished syncing.")),
             FolderContents.Empty => (folder, shared, null),
             FolderContents.Missing => throw new ChatException($"Folder not found: {folder}"),
             _ => throw new ChatException("This folder has other files in it. Choose a chat folder or an empty one."),

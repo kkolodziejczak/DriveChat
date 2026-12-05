@@ -2,10 +2,10 @@ using DriveChat.Core;
 
 namespace DriveChat.Tests;
 
-/// <summary>Two PCs that act before OneDrive has brought them each other's files.</summary>
+/// <summary>Two PCs that act before the sync has brought them each other's files.</summary>
 public sealed partial class ChatTests
 {
-    /// <summary>A second copy of the shared folder, for a PC that OneDrive has not reached yet.</summary>
+    /// <summary>A second copy of the shared folder, for a PC that the sync has not reached yet.</summary>
     private string Lagging => Path.Combine(root, "lagging");
 
     private void CopyNewFiles(string from, string to)
