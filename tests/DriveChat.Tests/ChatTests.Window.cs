@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Documents;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -268,6 +270,58 @@ public sealed partial class ChatTests
         Assert.Contains("mark_read", AgentTexts.Skill);
         Assert.All([AgentTexts.Skill, AgentTexts.Instructions], text => Assert.Contains(registration, text));
     }
+
+    [Theory]
+    [InlineData("Thanks @", 7, "")]
+    [InlineData("Thanks @Be", 7, "be")]
+    [InlineData("@an", 0, "an")]
+    public void A_mention_is_typed_after_an_at_sign_that_starts_a_word(string text, int start, string typed) =>
+        Assert.Equal(new MentionTyping.Query(start, typed), MentionTyping.At(text, text.Length));
+
+    [Theory]
+    [InlineData("mail anna@ex")] // an address, not a mention
+    [InlineData("Thanks @ben and")] // the cursor has left the name
+    [InlineData("Thanks")]
+    public void No_mention_is_typed_elsewhere(string text) => Assert.Null(MentionTyping.At(text, text.Length));
+
+    [Fact]
+    public void Choosing_a_person_replaces_what_was_typed_with_their_handle()
+    {
+        var query = MentionTyping.At("Thanks @be!", 10)!;
+        Assert.Equal(("Thanks @ben !", 12), MentionTyping.Insert("Thanks @be!", query, 10, "ben"));
+    }
+
+    [Fact]
+    public Task Typing_an_at_sign_suggests_the_other_people_in_the_chat() => OnUi(async () =>
+    {
+        var anna = Pc("anna");
+        Pc("ben");
+        Pc("benny");
+        Pc("cara");
+        Stranger("bert"); // waits; a mention would not reach him yet
+        var settings = Settings.Create("Anna", [anna.Place]);
+        var window = new MainWindow(settings);
+        var list = new ChatList(settings, () => KeyOf("anna"));
+        opened.Add(list);
+        SetField(window, "chats", list);
+        await (Task)Call(window, "Refresh")!;
+        var composer = Field<TextBox>(window, "Composer");
+        var suggestions = Field<ListBox>(window, "Suggestions");
+        string[] Shown() => suggestions.Items.Cast<Person>().Select(p => p.Handle).ToArray();
+
+        composer.Text = "Thanks @";
+        composer.CaretIndex = composer.Text.Length;
+        Assert.Equal(["ben", "benny", "cara"], Shown());
+        composer.Text = "Thanks @be";
+        composer.CaretIndex = composer.Text.Length;
+        Assert.Equal(["ben", "benny"], Shown());
+        Assert.True((bool)Call(window, "ChooseSuggestion", Key.Down)!);
+        Assert.True((bool)Call(window, "ChooseSuggestion", Key.Enter)!);
+
+        Assert.Equal("Thanks @benny ", composer.Text);
+        Assert.False(Field<Popup>(window, "SuggestionPopup").IsOpen);
+        Assert.False((bool)Call(window, "ChooseSuggestion", Key.Enter)!); // Enter sends again
+    });
 
     [Fact]
     public void Edit_is_offered_only_on_own_messages_in_their_first_minutes()

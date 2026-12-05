@@ -2,8 +2,9 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:DriveChat.App"
+        xmlns:core="clr-namespace:DriveChat.Core;assembly=DriveChat.Core"
         Title="DriveChat" Icon="DriveChat.ico" Width="960" Height="700" MinWidth="620" MinHeight="420"
-        FontFamily="Segoe UI" FontSize="14" Background="White" WindowStartupLocation="CenterScreen">
+        FontFamily="Segoe UI" FontSize="14" Background="White" WindowStartupLocation="CenterScreen" Deactivated="HideSuggestions">
   <DockPanel>
     <Border x:Name="Banner" DockPanel.Dock="Top" Background="{StaticResource Warning}" Padding="12,8" Visibility="Collapsed">
       <TextBlock x:Name="BannerText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"/>
@@ -123,7 +124,42 @@
                   <Grid>
                     <TextBox x:Name="Composer" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="140" MaxLength="20000"
                              VerticalScrollBarVisibility="Auto" SpellCheck.IsEnabled="False"
-                             PreviewKeyDown="Composer_PreviewKeyDown" TextChanged="Composer_TextChanged"/>
+                             PreviewKeyDown="Composer_PreviewKeyDown" TextChanged="Composer_TextChanged"
+                             SelectionChanged="Composer_SelectionChanged" LostKeyboardFocus="HideSuggestions"/>
+                    <Popup x:Name="SuggestionPopup" PlacementTarget="{Binding ElementName=Composer}" Placement="Top" VerticalOffset="-4"
+                           AllowsTransparency="True" StaysOpen="True">
+                      <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="4" Margin="0,0,8,8">
+                        <Border.Effect><DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.15"/></Border.Effect>
+                        <ListBox x:Name="Suggestions" BorderThickness="0" Focusable="False" MinWidth="220" MaxHeight="220"
+                                 PreviewMouseLeftButtonUp="Suggestion_Click" AutomationProperties.Name="People to mention">
+                          <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                              <Setter Property="Focusable" Value="False"/>
+                              <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                              <Setter Property="Template">
+                                <Setter.Value>
+                                  <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Face" Background="Transparent" CornerRadius="4" Padding="10,6"><ContentPresenter/></Border>
+                                    <ControlTemplate.Triggers>
+                                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{StaticResource Hover}"/></Trigger>
+                                      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Face" Property="Background" Value="{StaticResource Selected}"/></Trigger>
+                                    </ControlTemplate.Triggers>
+                                  </ControlTemplate>
+                                </Setter.Value>
+                              </Setter>
+                            </Style>
+                          </ListBox.ItemContainerStyle>
+                          <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type core:Person}">
+                              <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Handle, StringFormat='@{0}'}" Foreground="{StaticResource Muted}" Margin="16,0,0,0"/>
+                                <TextBlock Text="{Binding Name}"/>
+                              </DockPanel>
+                            </DataTemplate>
+                          </ListBox.ItemTemplate>
+                        </ListBox>
+                      </Border>
+                    </Popup>
                     <TextBlock x:Name="ComposerHint" Margin="9,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
                   </Grid>
                 </DockPanel>

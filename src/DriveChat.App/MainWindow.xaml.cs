@@ -14,7 +14,7 @@ public partial class MainWindow : Window
     /// <summary>What the window knows about one chat. A problem keeps what was read before.</summary>
     private sealed record ChatView(
         ChatPlace Place, string Title, string? Problem, string? MyHandle, bool IsNameTaken, IReadOnlyList<string> Channels,
-        IReadOnlyList<Message> Messages, IReadOnlyList<Message> New, IReadOnlyList<Person> Waiting, int Unreadable)
+        IReadOnlyList<Message> Messages, IReadOnlyList<Message> New, IReadOnlyList<Person> Waiting, int Unreadable, IReadOnlyList<Person> People)
     {
         public bool IsReady => MyHandle is not null;
     }
@@ -41,6 +41,8 @@ public partial class MainWindow : Window
     private Mode mode = new Mode.Writing();
     private Place? open;
     private string beforeEditing = "";
+    private MentionTyping.Query? mentionQuery;
+    private int? dismissedMentionAt;
     private Joining? joining;
 
     public MainWindow(Settings settings)
@@ -74,14 +76,14 @@ public partial class MainWindow : Window
         try
         {
             chat.AskToJoin();
-            if (chat.Me() is not { } me) return new ChatView(chat.Place, chat.Title, null, null, chat.IsMyNameTaken(), [], [], [], [], chat.Unreadable);
+            if (chat.Me() is not { } me) return new ChatView(chat.Place, chat.Title, null, null, chat.IsMyNameTaken(), [], [], [], [], chat.Unreadable, []);
             if (seenChannel is not null && chat.HasChannel(seenChannel))
                 chat.MarkRead(Via.Human, chat.ReadNew(Via.Human, seenChannel).Select(m => m.Id).ToList());
-            return new ChatView(chat.Place, chat.Title, null, me.Handle, false, chat.Channels(), chat.Read(), chat.ReadNew(Via.Human), chat.Waiting(), chat.Unreadable);
+            return new ChatView(chat.Place, chat.Title, null, me.Handle, false, chat.Channels(), chat.Read(), chat.ReadNew(Via.Human), chat.Waiting(), chat.Unreadable, chat.People());
         }
         catch (Exception e) when (ChatException.IsShown(e))
         {
-            return (before ?? new ChatView(chat.Place, chat.Title, null, null, false, [], [], [], [], 0)) with { Problem = e.Message };
+            return (before ?? new ChatView(chat.Place, chat.Title, null, null, false, [], [], [], [], 0, [])) with { Problem = e.Message };
         }
     }
 
@@ -280,7 +282,65 @@ public partial class MainWindow : Window
         catch (System.Runtime.InteropServices.COMException) { ShowSendProblem("The clipboard is in use. Try again."); }
     }
 
-    private void Composer_TextChanged(object sender, TextChangedEventArgs e) => ShowSendState();
+    private void Composer_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        ShowSendState();
+        ShowSuggestions();
+    }
+
+    private void Composer_SelectionChanged(object sender, RoutedEventArgs e) => ShowSuggestions();
+
+    /// <summary>People to mention while an @name is typed before the cursor. Esc hides them until another @ is typed.</summary>
+    private void ShowSuggestions()
+    {
+        var me = OpenChat?.MyHandle;
+        var query = me is null ? null : MentionTyping.At(Composer.Text, Composer.CaretIndex);
+        if (query?.Start != dismissedMentionAt) dismissedMentionAt = null;
+        IReadOnlyList<Person> people = query is null || dismissedMentionAt is not null ? [] : MentionTyping.Matching(query, OpenChat!.People, me!);
+        mentionQuery = people.Count > 0 ? query : null;
+        Suggestions.ItemsSource = people;
+        Suggestions.SelectedIndex = people.Count > 0 ? 0 : -1;
+        if (mentionQuery is not null && Composer.GetRectFromCharacterIndex(mentionQuery.Start) is { IsEmpty: false } at) SuggestionPopup.HorizontalOffset = at.X;
+        SuggestionPopup.IsOpen = mentionQuery is not null && Composer.IsKeyboardFocused;
+    }
+
+    /// <returns>True when the key went to the suggestions.</returns>
+    private bool ChooseSuggestion(Key key)
+    {
+        if (mentionQuery is not { } query) return false;
+        var count = Suggestions.Items.Count;
+        switch (key)
+        {
+            case Key.Down or Key.Up:
+                Suggestions.SelectedIndex = (Suggestions.SelectedIndex + (key == Key.Down ? 1 : count - 1)) % count;
+                Suggestions.ScrollIntoView(Suggestions.SelectedItem);
+                return true;
+            case Key.Enter or Key.Tab:
+                Mention((Person)Suggestions.SelectedItem);
+                return true;
+            case Key.Escape:
+                dismissedMentionAt = query.Start;
+                ShowSuggestions();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void Suggestion_Click(object sender, MouseButtonEventArgs e)
+    {
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is Person person) Mention(person);
+    }
+
+    private void Mention(Person person)
+    {
+        var (text, caret) = MentionTyping.Insert(Composer.Text, mentionQuery!, Composer.CaretIndex, person.Handle);
+        Composer.Text = text;
+        Composer.CaretIndex = caret;
+        ShowSuggestions();
+    }
+
+    private void HideSuggestions(object sender, EventArgs e) => SuggestionPopup.IsOpen = false;
 
     private void ShowSendState()
     {
@@ -290,6 +350,11 @@ public partial class MainWindow : Window
 
     private async void Composer_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (Keyboard.Modifiers == ModifierKeys.None && ChooseSuggestion(e.Key))
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && mode is not Mode.Writing) SetMode(new Mode.Writing());
         if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
         e.Handled = true;
