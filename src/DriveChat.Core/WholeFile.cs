@@ -20,7 +20,9 @@ internal static class WholeFile
         }
         try
         {
-            for (var attempt = 1; ; attempt++)
+            // Another program has the file open for a moment. Each writer waits for the disk, so on a slow one the wait is long.
+            var giveUpAt = Environment.TickCount64 + 2000;
+            while (true)
             {
                 try
                 {
@@ -30,8 +32,8 @@ internal static class WholeFile
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     if (isDone()) return;
-                    if (attempt == 10) throw;
-                    Thread.Sleep(20); // another program has the file open for a moment
+                    if (Environment.TickCount64 > giveUpAt) throw;
+                    Thread.Sleep(Random.Shared.Next(5, 30)); // not in step with the other writers
                 }
             }
         }
