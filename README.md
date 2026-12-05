@@ -1,6 +1,6 @@
 # DriveChat
 
-A small Windows chat that needs no server: a chat is a shared OneDrive or SharePoint folder. People use the window, their agents use the `drivechat` command or MCP server.
+A small Windows chat that needs no server: a chat is a shared OneDrive or SharePoint folder. People use the window, their agents use its MCP server.
 
 ## Download and start
 
@@ -23,13 +23,13 @@ Choose a folder only when OneDrive has finished syncing: in the window, an empty
 
 ## Agents
 
-In Settings, **Copy skill** (save it as `skills\drivechat\SKILL.md` of your agent) or **Copy instructions** (for your global agent instructions). To use MCP instead of commands, **Copy MCP command** and run it. The copied text names `DriveChat.exe` by its path: started with arguments, such as `DriveChat.exe chats`, the same file is the `drivechat` command, and `DriveChat.exe mcp` the MCP server. Copy the text again after moving or renaming the file. In a terminal the prompt can come back before the output, because Windows does not wait for a windowed program; agents do wait. Restart the agent after adding a chat. Agents can read and write, but not approve people.
+Agents use DriveChat through its MCP server, which is `DriveChat.exe mcp`. In Settings, **Copy MCP command** and run it to add the server to your agent (it names `DriveChat.exe` by its path, so copy it again after moving or renaming the file). **Copy skill** (save it as `skills\drivechat\SKILL.md` of your agent) or **Copy instructions** (for your global agent instructions) tell the agent how to use it. Restart the agent after adding a chat. Agents can read and write, but not approve people.
 
 ## How it works
 
 - Every message, edit, deletion, join request and approval is one signed file that never changes, so OneDrive never has to merge.
 - Each person has one key. Windows encrypts it for their account, in `%LOCALAPPDATA%\DriveChat`. Messages count only from keys that the founder, or someone approved through the founder, approved.
-- A name belongs to the first key this PC saw approved for it, so nobody else can join under it, nor under a name that only looks the same (I, l and 1, or O and 0). While one PC waits under a name, another key cannot ask for it, and nobody can approve either of two that already wait, until one is ignored: otherwise two people could approve different ones before OneDrive syncs, and PCs would disagree on who has the name. An approved person could forge a rival for someone's name, which only PCs that join later would believe; the forged approval carries their signature. To use the same name on another PC, save a key file in Settings and choose **Use key file** in the welcome window there. It holds the key and the settings and is not encrypted: whoever has it can write as you, so delete it after use.
+- A name belongs to the first key this PC saw approved for it, so nobody else can join under it, nor under a name that only looks the same (I, l and 1, or O and 0). While one PC waits under a name, another key cannot ask for it. If two keys wait under one name anyway, the first one approved gets it. In the rare case that two people approve different ones before OneDrive brings them each other's approval, their PCs disagree on who has the name, for good; the person then joins again under another name. An approval counts for the name the person last asked for before it, so a name changed while the approval was on its way wins. An approved person could forge a rival for someone's name, which only PCs that join later would believe; the forged approval carries their signature. To use the same name on another PC, save a key file in Settings and choose **Use key file** in the welcome window there. It holds the key and the settings and is not encrypted: whoever has it can write as you, so delete it after use.
 - Each PC keeps the whole history in `%LOCALAPPDATA%\DriveChat`, so deleted files do not remove messages already received.
 - Waiting hides messages only in DriveChat. Everyone the folder is shared with can open its files, so sharing is the real lock.
 - Delivery takes as long as OneDrive needs, usually seconds to minutes.

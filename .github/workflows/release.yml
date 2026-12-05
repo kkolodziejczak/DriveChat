@@ -59,6 +59,7 @@ jobs:
           name: unsigned-release
           path: dist/
           if-no-files-found: error
+          overwrite: true # a rerun of this job uploads it again
           # Signing must be approved, and failed jobs rerun, within this window.
           retention-days: 7
 
@@ -127,6 +128,7 @@ jobs:
           name: DriveChat-${{ needs.build.outputs.version }}
           path: out/
           if-no-files-found: error
+          overwrite: true # a rerun of this job uploads it again
 
       - name: Create the draft release
         if: github.ref_type == 'tag'

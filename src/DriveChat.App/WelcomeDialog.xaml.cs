@@ -76,7 +76,7 @@ public partial class WelcomeDialog : Window
     {
         try
         {
-            var settings = Settings.Create(PersonName.Text.Trim(), Settings.Load()?.Chats); // the command line may have added chats meanwhile
+            var settings = Settings.Create(PersonName.Text.Trim(), Settings.Load()?.Chats); // another DriveChat window may have added chats meanwhile
             using var key = Settings.OpenKey();
             var withChat = settings.WithChat(Folder.Text.Trim(), key, startNew: true).Settings;
             withChat.RequireFreeName(); // also in those chats

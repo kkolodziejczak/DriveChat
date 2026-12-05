@@ -410,7 +410,7 @@ public partial class MainWindow : Window
         if (SettingsDialog.Ask(this, LatestSettings()) is { } changed) await Use(changed, open);
     });
 
-    /// <summary>From disk, because the command line may have added chats.</summary>
+    /// <summary>From disk, because another DriveChat window may have added chats.</summary>
     private Settings LatestSettings() => Settings.Load() ?? settings;
 
     private async Task ShowingProblems(string title, Func<Task> action)
