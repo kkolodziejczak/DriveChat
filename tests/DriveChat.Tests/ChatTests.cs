@@ -567,7 +567,7 @@ public sealed partial class ChatTests : IDisposable
     {
         UsePc("anna");
         var settings = Settings.Create("Anna");
-        Parallel.For(0, 40, new ParallelOptions { MaxDegreeOfParallelism = 8 }, _ => settings.Save());
+        Parallel.For(0, 400, new ParallelOptions { MaxDegreeOfParallelism = 32 }, _ => settings.Save()); // busier than a real PC, so a slow disk on CI is no surprise
         Assert.Equal("anna", Settings.Load()!.Handle);
         Assert.Single(Directory.GetFiles(Settings.Home));
     }

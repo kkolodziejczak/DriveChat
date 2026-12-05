@@ -1,4 +1,4 @@
-# -Version stamps both programs; without it they get the version in Directory.Build.props.
+# -Version stamps the program; without it, it gets the version in Directory.Build.props.
 param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -8,9 +8,10 @@ function Invoke-DotNet { dotnet @args; if ($LASTEXITCODE -ne 0) { throw "dotnet 
 [string[]]$versionArgument = if ($Version) { "-p:Version=$Version" } else { @() }
 Invoke-DotNet test tests/DriveChat.Tests -c Release --nologo -v q @versionArgument
 if (Test-Path dist) { Remove-Item dist -Recurse -Force }
-# The window at the top; the command in its own folder, because the two names differ only in case.
-foreach ($part in @{ App = 'dist' }, @{ Cli = 'dist/Cli' }) {
-    Invoke-DotNet publish "src/DriveChat.$($part.Keys)" -c Release -r win-x64 --self-contained -o "$($part.Values)" --nologo -v q `
-        '-p:PublishSingleFile=true' '-p:IncludeNativeLibrariesForSelfExtract=true' '-p:EnableCompressionInSingleFile=true' '-p:DebugType=none' @versionArgument
+# One DriveChat.exe, twice: with the .NET runtime inside, and a small one that needs the .NET 10 Desktop Runtime.
+# dotnet compresses only a runtime the file carries.
+foreach ($kind in @{ Folder = 'portable'; SelfContained = 'true' }, @{ Folder = 'requires-dotnet10'; SelfContained = 'false' }) {
+    Invoke-DotNet publish src/DriveChat.App -c Release -r win-x64 -o "dist/$($kind.Folder)" --nologo -v q `
+        "-p:SelfContained=$($kind.SelfContained)" "-p:EnableCompressionInSingleFile=$($kind.SelfContained)" `
+        '-p:PublishSingleFile=true' '-p:IncludeNativeLibrariesForSelfExtract=true' '-p:DebugType=none' @versionArgument
 }
-Copy-Item README.md dist

@@ -255,9 +255,9 @@ public sealed partial class ChatTests
     });
 
     [Fact]
-    public void Agent_texts_name_the_program_by_its_path()
+    public void Agent_texts_name_the_running_program_by_its_path()
     {
-        var program = Path.Combine(AppContext.BaseDirectory, "Cli", "drivechat.exe");
+        var program = Environment.ProcessPath!; // DriveChat.exe is also the command
         Assert.StartsWith("---\nname: drivechat\n", AgentTexts.Skill);
         Assert.Contains("mark-read", AgentTexts.Skill);
         Assert.All([AgentTexts.Skill, AgentTexts.Instructions, AgentTexts.McpCommand], text => Assert.Equal(2, text.Split(program).Length));

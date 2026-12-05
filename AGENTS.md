@@ -10,7 +10,7 @@ pull request and push to `master`.
 2. Push the tag `vX.Y.Z`. `release.yml` tests and builds, then waits for signing.
 3. Run `gh release-signing approve -Tag vX.Y.Z` and type the SimplySign phone code. The signing
    job (in [gh-release-signing](https://github.com/kkolodziejczak/gh-release-signing)) signs
-   `DriveChat.exe` and `Cli\drivechat.exe` in one approval.
+   both builds of `DriveChat.exe` (portable and requires-dotnet10) in one approval.
 4. Review the draft release, then publish it.
 
 A manual run of `release.yml` from a branch builds unsigned test files and never signs or

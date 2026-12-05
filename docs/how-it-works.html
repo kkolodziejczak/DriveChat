@@ -56,7 +56,7 @@
 flowchart LR
   subgraph PCA["Anna's PC"]
     A1["DriveChat window"]
-    A2["drivechat CLI / MCP<br/>(her agent)"]
+    A2["DriveChat.exe mcp / commands<br/>(her agent)"]
     A3[("Local history<br/>%LOCALAPPDATA%")]
     A1 --- A3
     A2 --- A3
@@ -79,11 +79,11 @@ flowchart LR
 
   <section id="parts">
     <h2>2 · Programs and parts <small>src/</small></h2>
-    <p class="note">The window and the command line are thin. Everything that matters lives in <code>DriveChat.Core</code>.</p>
+    <p class="note">One file, <code>DriveChat.exe</code>: started without arguments it opens the window, with arguments it is the command or the MCP server. Both are thin; everything that matters lives in <code>DriveChat.Core</code>.</p>
     <div class="diagram"><pre class="mermaid">
 flowchart TD
-  App["DriveChat.App (WPF)<br/>Welcome · Main window · Settings"]
-  Cli["DriveChat.Cli<br/>drivechat commands · drivechat mcp"]
+  App["DriveChat.exe without arguments<br/>Welcome · Main window · Settings"]
+  Cli["DriveChat.exe with arguments<br/>commands · mcp (DriveChat.Cli)"]
   subgraph Core["DriveChat.Core"]
     Settings["Settings<br/>name, chats, key, key file"]
     ChatList["ChatList<br/>all chats, waits for new"]
@@ -320,14 +320,14 @@ sequenceDiagram
     <h2>13 · How a release becomes a signed exe <small>.github/workflows/release.yml</small></h2>
     <div class="diagram"><pre class="mermaid">
 flowchart TD
-  T["Push tag vX.Y.Z on master"] --> B["build: tests + publish<br/>DriveChat.exe · Cli\drivechat.exe"]
+  T["Push tag vX.Y.Z on master"] --> B["build: tests + publish DriveChat.exe<br/>portable · requires-dotnet10"]
   B --> S["sign: waits in code-signing environment"]
   S --> AP["Owner: gh release-signing approve<br/>+ SimplySign phone code"]
-  AP --> SG["Certum signs both exe files"]
+  AP --> SG["Certum signs both builds"]
   SG --> V["release: checks version + signature"]
-  V --> Z["zip + .sha256 → draft release"]
+  V --> Z["2 exe files → draft release"]
   Z --> P["Owner reviews and publishes"]
-  P --> D["Download zip, unzip, open DriveChat.exe"]
+  P --> D["Download one exe, save as DriveChat.exe, open it"]
     </pre></div>
   </section>
 </main>
