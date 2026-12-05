@@ -26,14 +26,23 @@ function Test-McpServer([string]$Exe) {
     $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
     $start.Environment['DRIVECHAT_HOME'] = $smokeHome
     $server = [Diagnostics.Process]::Start($start)
+    $errors = $server.StandardError.ReadToEndAsync() # read from the start, so a full pipe never stops the server
+    # Every wait is bounded: a program that hangs, for example on an error dialog, fails the build instead of stopping it.
+    function Stop-Server([string]$Problem) {
+        if (-not $server.HasExited) { $server.Kill(); $server.WaitForExit(5000) | Out-Null }
+        $written = if ($errors.Wait(5000)) { $errors.Result.Trim() }
+        throw "$Exe mcp $Problem$(if ($written) { " Standard error: $written" })"
+    }
     try {
         $server.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"build","version":"1"}}}')
         $server.StandardInput.Flush()
         $answer = $server.StandardOutput.ReadLineAsync()
-        if (-not $answer.Wait(30000) -or $answer.Result -notmatch '"serverInfo"') { throw "$Exe mcp did not answer: $($answer.Result)" }
+        if (-not $answer.Wait(30000)) { Stop-Server 'did not answer within 30 s.' }
+        $serverInfo = try { ($answer.Result | ConvertFrom-Json).result.serverInfo } catch { $null }
+        if (-not $serverInfo) { Stop-Server "did not answer as an MCP server: $($answer.Result)" }
         $server.StandardInput.Close() # the agent leaves
-        if (-not $server.WaitForExit(30000)) { throw "$Exe mcp did not stop when its input closed." }
-        if ($server.ExitCode -ne 0) { throw "$Exe mcp exited with $($server.ExitCode): $($server.StandardError.ReadToEnd())" }
+        if (-not $server.WaitForExit(30000)) { Stop-Server 'did not stop when its input closed.' }
+        if ($server.ExitCode -ne 0) { Stop-Server "exited with $($server.ExitCode)." }
     }
     finally {
         if (-not $server.HasExited) { $server.Kill() }

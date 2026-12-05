@@ -84,8 +84,8 @@ public sealed partial class ChatTests
         anna.Approve(asked);
         Sync();
 
-        foreach (var pc in new[] { anna, cara })
-            Assert.Equal("ben", pc.People().Single(p => p.KeyId == IdOf("ben")) is { IsApproved: true } ben ? ben.Handle : null);
+        foreach (var ben in new[] { anna, cara }.Select(pc => pc.People().Single(p => p.KeyId == IdOf("ben"))))
+            Assert.Equal(("ben", true), (ben.Handle, ben.IsApproved));
     }
 
     [Fact]

@@ -109,7 +109,7 @@ public sealed partial class ChatTests
         var two = ChatsIn("one", "two");
         var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
         Settings.OpenKey().Dispose();
-        two.Save(); // drivechat setup and add-chat, while the dialog is open
+        two.Save(); // another DriveChat window sets up and adds a chat while the dialog is open
         Field<TextBox>(dialog, "PersonName").Text = "Anna-B";
         Field<TextBox>(dialog, "Folder").Text = two.Chats[1].Folder;
         Call(dialog, "Continue_Click", null, null);
@@ -124,7 +124,7 @@ public sealed partial class ChatTests
         UsePc("other");
         var dialog = Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
         Settings.OpenKey().Dispose();
-        Settings.Create("Zed", [anna.Place]).Save(); // drivechat setup and add-chat, while the dialog is open
+        Settings.Create("Zed", [anna.Place]).Save(); // another DriveChat window sets up and adds a chat while the dialog is open
         Field<TextBox>(dialog, "PersonName").Text = "Anna";
         Field<TextBox>(dialog, "Folder").Text = Directory.CreateDirectory(Path.Combine(root, "empty")).FullName;
         Call(dialog, "Continue_Click", null, null);
@@ -270,7 +270,7 @@ public sealed partial class ChatTests
     }
 
     [Theory]
-    [InlineData("chats")] // a command of 0.1.0, from texts copied then
+    [InlineData("chats")] // a command of the 0.1.0 draft, from texts copied then
     [InlineData("mcp", "--verbose")]
     public void Arguments_other_than_mcp_exit_at_once_without_a_window(params string[] args)
     {

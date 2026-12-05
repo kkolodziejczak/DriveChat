@@ -458,6 +458,15 @@ public sealed partial class ChatTests : IDisposable
     }
 
     [Fact]
+    public void Someone_waiting_under_a_name_does_not_block_a_key_already_approved_in_the_chat()
+    {
+        Pc("anna");
+        Stranger("ben");
+        using var anna = KeyOf("anna"); // approved as anna; her settings name is Ben, as set on another PC with her key file
+        Assert.Single(Settings.Create("Ben").WithChat(Shared, anna, startNew: false).Settings.Chats);
+    }
+
+    [Fact]
     public void Changing_to_a_taken_name_is_refused()
     {
         var anna = Pc("anna");
@@ -691,7 +700,7 @@ public sealed partial class ChatTests : IDisposable
     }
 
     [Fact]
-    public void Chats_are_separate_but_one_command_covers_all()
+    public void Chats_are_separate_but_one_agent_call_covers_all()
     {
         var chats = TwoChats(out _);
         chats.Named("private").CreateChannel("secret");

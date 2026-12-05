@@ -133,7 +133,10 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
     {
         var handle = Names.HandleOf(name);
         if (trust.IsTaken(handle)) return trust.IsTakenFor(myKeyId(), handle) ? NameTaken(name) : null;
-        return trust.OthersAsking(null, handle).Any() && trust.OthersAsking(myKeyId(), handle).Any()
+        if (!trust.OthersAsking(null, handle).Any()) return null;
+        var mine = myKeyId();
+        // An approved key keeps its name in this chat, so it never asks for this one here.
+        return (mine is null || trust.ApprovedAs(mine) is null) && trust.OthersAsking(mine, handle).Any()
             ? $"Someone already waits to join this chat as {name}. If that is you on another PC, save a key file there in Settings and use it here. Otherwise choose another name."
             : null;
     }
