@@ -40,7 +40,7 @@
 <body>
 <main>
   <h1>How DriveChat works</h1>
-  <p class="lead">A chat with no server: a chat is a shared OneDrive folder, and every message is one signed file in it.</p>
+  <p class="lead">A chat with no server: each chat is a shared folder kept on your PC by your cloud storage sync app, and every message is one signed file in it.</p>
   <nav>
     <a href="#big">1 · Big picture</a><a href="#parts">2 · Programs and parts</a><a href="#files">3 · Where files live</a>
     <a href="#signed">4 · A signed file</a><a href="#start">5 · Start a chat</a><a href="#join">6 · Join and approve</a>
@@ -51,7 +51,7 @@
 
   <section id="big">
     <h2>1 · Big picture</h2>
-    <p class="note">OneDrive does all the moving. DriveChat only writes new files and reads the files it hasn't seen yet.</p>
+    <p class="note">Your cloud storage sync app moves all the files between PCs. DriveChat writes new files (plus your small read-receipt file) and reads what it hasn't seen yet. Delivery takes as long as the sync app needs, usually seconds to minutes.</p>
     <div class="diagram"><pre class="mermaid">
 flowchart LR
   subgraph PCA["Anna's PC"]
@@ -61,8 +61,8 @@ flowchart LR
     A1 --- A3
     A2 --- A3
   end
-  subgraph Cloud["OneDrive / SharePoint"]
-    F["Shared chat folder<br/>trust/ + channels/"]
+  subgraph Cloud["Cloud storage"]
+    F["Shared chat folder<br/>trust/ + channels/ + seen/"]
   end
   subgraph PCB["Bob's PC"]
     B1["DriveChat window"]
@@ -71,15 +71,15 @@ flowchart LR
   end
   A1 -- "writes signed files" --> F
   A2 -- "writes signed files" --> F
-  F -- "OneDrive syncs" --> B1
+  F -- "sync app delivers" --> B1
   B1 -- "writes signed files" --> F
-  F -- "OneDrive syncs" --> A1
+  F -- "sync app delivers" --> A1
     </pre></div>
   </section>
 
   <section id="parts">
     <h2>2 · Programs and parts <small>src/</small></h2>
-    <p class="note">One file, <code>DriveChat.exe</code>: started without arguments it opens the window; started by an agent as <code>DriveChat.exe mcp</code> it is the MCP server. Both are thin; everything that matters lives in <code>DriveChat.Core</code>.</p>
+    <p class="note">One executable, <code>DriveChat.exe</code>: run it with no arguments to open the window, or let an agent run <code>DriveChat.exe mcp</code> for the MCP server. Both shells are thin; the real logic lives in <code>DriveChat.Core</code>.</p>
     <div class="diagram"><pre class="mermaid">
 flowchart TD
   App["DriveChat.exe without arguments<br/>Welcome · Main window · Settings"]
@@ -91,7 +91,7 @@ flowchart TD
     Trust["Trust<br/>who is approved"]
     Timeline["Timeline<br/>posts + edits"]
     Guard["AgentLoopGuard"]
-    Shared["SharedFolder<br/>OneDrive side"]
+    Shared["SharedFolder<br/>synced folder side"]
     Local["LocalState<br/>SQLite history"]
     Signed["SignedFile · IdentityKey"]
   end
@@ -112,7 +112,7 @@ flowchart TD
 
   <section id="files">
     <h2>3 · Where files live</h2>
-    <pre class="tree">Shared chat folder (OneDrive, everyone in the chat can read and write)
+    <pre class="tree">Shared chat folder (synced cloud storage folder, shared with edit rights)
 ├── trust\
 │   ├── team.txt                     the chat's id: {founder key id}-{random}
 │   └── {file id}.json               join requests and approvals
@@ -134,7 +134,7 @@ flowchart TD
     ├── ignored                      join requests you hid
     ├── joined                       when this PC joined (older = history)
     └── asked                        name this PC last asked to join under</pre>
-    <p class="note">Files in the shared folder are never changed, only added; only each person's file in <code>seen</code> is replaced. So OneDrive never has to merge, and deleting a file there doesn't remove a message other PCs already keep in their own history.</p>
+    <p class="note">Files in <code>trust\</code> and <code>channels\</code> are never modified, only added; only each person's file in <code>seen\</code> is replaced. That way the sync app never has to merge, and deleting a file from the shared folder doesn't remove a message other PCs already saved locally.</p>
   </section>
 
   <section id="signed">
@@ -169,7 +169,7 @@ classDiagram
   ChatEvent <|-- Post
   ChatEvent <|-- Edit
     </pre></div>
-    <p class="note">The file name is its id, and the id is a hash of the content and the key. Nobody can put other content under an id that others already know. The team id is inside the signed text, so a file copied into another chat doesn't count there.</p>
+    <p class="note">Each file is named after its id, which is a hash of the payload and public key, so nobody can put different content under an id others already saw. The team id is inside the signed payload too, so copying a file into another chat does nothing.</p>
   </section>
 
   <section id="start">
@@ -180,6 +180,7 @@ sequenceDiagram
   participant W as Welcome window
   participant S as Settings
   participant F as Empty shared folder
+  participant M as Main window
   Anna->>W: name "Anna" + empty folder
   W->>S: Check(name, folder)
   S-->>W: "Starts a new chat here"
@@ -188,7 +189,9 @@ sequenceDiagram
   W->>F: create trust\ and channels\general\
   W->>F: team.txt = {Anna's key id}-{random}
   W->>S: save settings.json
-  Note over F: Anna's join request is signed by the founder key,<br/>so it counts as approved at once
+  W->>M: open
+  M->>F: first refresh writes Anna's join request
+  Note over F: signed by the founder key,<br/>so it counts as approved at once
     </pre></div>
   </section>
 
@@ -198,17 +201,17 @@ sequenceDiagram
 sequenceDiagram
   actor Bob
   participant PB as Bob's DriveChat
-  participant F as Shared folder (OneDrive)
+  participant F as Shared folder (synced)
   participant PA as Anna's DriveChat
   actor Anna
-  Note over Bob,F: Anna shares the folder with Bob first,<br/>Bob adds a shortcut and waits for sync
+  Note over Bob,F: Anna shares the folder with Bob (with edit rights),<br/>Bob adds it to his storage and waits for sync
   Bob->>PB: name "Bob" + chat folder
   PB->>F: trust\{id}.json = JoinRequest "Bob" (signed by Bob's key)
-  F-->>PA: OneDrive syncs
+  F-->>PA: sync app delivers
   PA->>Anna: "Bob wants to join" · Approve / Ignore
   Anna->>PA: Approve
   PA->>F: trust\{id}.json = Approval of Bob's request (signed by Anna)
-  F-->>PB: OneDrive syncs
+  F-->>PB: sync app delivers
   PB->>Bob: chat opens, history shows
     </pre></div>
     <p class="note"><b>Ignore</b> hides the request only on your PC. To remove someone, stop sharing the folder with them.</p>
@@ -226,11 +229,11 @@ flowchart TD
     </pre></div>
     <table>
       <tr><th>Rule</th><th>What it means</th></tr>
-      <tr><td>One approval is enough</td><td>Any approved person can approve a request. Approvals don't add up, and nobody approves anyone back.</td></tr>
-      <tr><td>A name belongs to the first key</td><td>Once "bob" is approved, no other key can be approved as bob, or as a name that looks the same (I, l, 1 and O, 0).</td></tr>
-      <tr><td>One key waits per name</td><td>While a PC waits as "ben", another key can't ask as ben (use a key file instead). If two already wait, the first one approved gets the name. Two people approving different ones before OneDrive syncs leave PCs disagreeing (rare; the person rejoins under another name).</td></tr>
-      <tr><td>No revoking</td><td>A person is removed by unsharing the folder. They keep what they already received.</td></tr>
-      <tr><td>Order of arrival</td><td>An approval that arrives before its request waits until the request is there.</td></tr>
+      <tr><td>One approval is enough</td><td>Any approved person can approve a request. Extra approvals do nothing, and approval only goes one way.</td></tr>
+      <tr><td>A name belongs to the first key</td><td>Once "bob" is approved, no other key can be approved as bob, or under a name that looks the same (I, l, 1 and O, 0).</td></tr>
+      <tr><td>One key waits per name</td><td>While a PC waits as "ben", another key can't ask as ben (use a key file instead). If two already wait, the first one approved gets the name. If two people approve different keys before the sync app exchanges their approvals, their PCs disagree for good and the person has to rejoin under another name.</td></tr>
+      <tr><td>No revoking</td><td>Remove someone by unsharing the folder. They keep whatever they already received.</td></tr>
+      <tr><td>Order of arrival</td><td>An approval that arrives before its join request waits until the request shows up.</td></tr>
     </table>
   </section>
 
@@ -241,9 +244,9 @@ flowchart TD
   S1["You press Send"] --> S2["Sign with your key"]
   S2 --> S3["Store in local SQLite<br/>(inside a transaction)"]
   S3 --> S4["Write channels\general\date\{id}.json"]
-  S4 --> S5["Commit: both done, or neither"]
-  S5 --> O["OneDrive uploads the file"]
-  O --> R1["Other PC: OneDrive downloads it"]
+  S4 --> S5["Commit the local copy<br/>(if that fails, the file is shared anyway<br/>and the next scan reads it back)"]
+  S5 --> O["Sync app uploads the file"]
+  O --> R1["Other PC: sync app downloads it"]
   R1 --> R2["DriveChat scans every 3 s<br/>(and when the window activates)"]
   R2 --> R3["Read only files with unknown ids"]
   R3 --> R4["Verify: ≤ 256 KB, id matches,<br/>signature valid, right team"]
@@ -257,10 +260,10 @@ flowchart TD
     <div class="diagram"><pre class="mermaid">
 flowchart TD
   H["All verified files of this chat"] --> Q{"Signer approved,<br/>and sender = their name?"}
-  Q -- no --> Drop["ignored"]
-  Q -- yes --> K{"Kind"}
-  K -- Post --> P["message"]
-  K -- Edit --> E["replaces the text<br/>(same person, same channel,<br/>within 2 minutes of the post)"]
+  Q -- "no" --> Drop["ignored"]
+  Q -- "yes" --> K{"Kind"}
+  K -- "Post" --> P["message"]
+  K -- "Edit" --> E["replaces the text<br/>(same person, same channel,<br/>within 2 minutes of the post)"]
   P --> M["What you see, sorted by time"]
   E --> M
     </pre></div>
@@ -272,9 +275,10 @@ flowchart TD
 stateDiagram-v2
   [*] --> Waiting: folder added, join request written
   Waiting --> Ready: someone approved you
-  Ready --> Unavailable: folder missing / OneDrive stopped
+  Ready --> Unavailable: folder missing / sync app stopped
   Waiting --> Unavailable: folder missing
   Unavailable --> Ready: folder back
+  Unavailable --> Waiting: folder back, not approved yet
   Ready: Ready · read, send, approve
   Waiting: Waiting for approval · nothing shown
   Unavailable: Unavailable · shows the problem
@@ -296,7 +300,7 @@ flowchart TD
   G -- "≤ 6 agent replies in a row,<br/>≤ 6 in 10 min with no person" --> OK["written"]
   G -- "over the limit" --> Stop["refused: a person must write first"]
     </pre></div>
-    <p class="note">Messages from other agents don't count as new for your agent unless they mention you, so two agents don't wake each other up forever. An agent also can't add a mention by editing.</p>
+    <p class="note">Messages from other agents don't count as new for your agent unless they mention you, so two agents can't wake each other up forever. An agent also can't add a mention by editing.</p>
   </section>
 
   <section id="keyfile">
@@ -311,7 +315,7 @@ sequenceDiagram
   P1->>K: key + name + chats
   You->>P2: Use key file
   P2->>P2: key.bin encrypted for this Windows user,<br/>settings.json written
-  Note over P2: Same key, so the same approved person.<br/>Delete the key file afterwards.
+  Note over P2: Same key, so the same approved person.<br/>Chat folders in your user folder map to this PC's user folder.<br/>Delete the key file afterwards.
     </pre></div>
   </section>
 

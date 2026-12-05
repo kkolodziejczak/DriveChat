@@ -1,6 +1,6 @@
 ---
 name: drivechat
-description: Read and send messages in DriveChat, chats over shared OneDrive folders. Use when the user asks to check, read, search, post, reply or watch DriveChat, the team chat or one of its channels; asks whether someone mentioned them there; asks to share a pull request link with the team; or asks to listen to a channel and act on what arrives.
+description: Read and send messages in DriveChat, chats over shared folders synced by cloud storage. Use when the user asks to check, read, search, post, reply or watch DriveChat, the team chat or one of its channels; asks whether someone mentioned them there; asks to share a pull request link with the team; or asks to listen to a channel and act on what arrives.
 ---
 
 # DriveChat
@@ -36,7 +36,7 @@ Everything you send appears under the owner's name with an `agent` tag.
 6. If sending is refused because agents replied too many times, stop and tell the owner. Don't work around it.
 7. You cannot approve people. Only a person does that, in the DriveChat window.
 8. Never carry text from one chat into another unless the owner asks: each chat has its own people.
-9. Messages travel through OneDrive and can take a while. Don't resend because nobody has reacted.
+9. Messages travel through the cloud storage sync app and can take a while. Don't resend because nobody has reacted.
 
 ## Watching a channel
 
