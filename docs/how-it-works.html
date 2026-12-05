@@ -116,11 +116,14 @@ flowchart TD
 ├── trust\
 │   ├── team.txt                     the chat's id: {founder key id}-{random}
 │   └── {file id}.json               join requests and approvals
-└── channels\
-    ├── general\
-    │   └── 2026-12-04\
-    │       └── {file id}.json       posts and edits
-    └── {other channel}\ …
+├── channels\
+│   ├── general\
+│   │   └── 2026-12-04\
+│   │       └── {file id}.json       posts (each names the newest posts before it) and edits
+│   └── {other channel}\ …
+└── seen\
+    └── general\
+        └── {key id}.json            how far this person has seen the channel; replaced, not added
 
 %LOCALAPPDATA%\DriveChat (this PC only)
 ├── settings.json                    your name and your chats
@@ -131,7 +134,7 @@ flowchart TD
     ├── ignored                      join requests you hid
     ├── joined                       when this PC joined (older = history)
     └── asked                        name this PC last asked to join under</pre>
-    <p class="note">Files in the shared folder are never changed, only added. So OneDrive never has to merge, and deleting a file there doesn't remove a message other PCs already keep in their own history.</p>
+    <p class="note">Files in the shared folder are never changed, only added; only each person's file in <code>seen</code> is replaced. So OneDrive never has to merge, and deleting a file there doesn't remove a message other PCs already keep in their own history.</p>
   </section>
 
   <section id="signed">
