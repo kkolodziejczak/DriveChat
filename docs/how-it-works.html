@@ -325,7 +325,7 @@ flowchart TD
   S --> AP["Owner: gh release-signing approve<br/>+ SimplySign phone code"]
   AP --> SG["Certum signs both builds"]
   SG --> V["release: checks version + signature"]
-  V --> Z["2 exe files + SHA256SUMS → draft release"]
+  V --> Z["2 exe files → draft release"]
   Z --> P["Owner reviews and publishes"]
   P --> D["Download one exe, save as DriveChat.exe, open it"]
     </pre></div>

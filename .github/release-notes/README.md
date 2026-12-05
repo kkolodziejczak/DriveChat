@@ -5,7 +5,7 @@ draft release's text. Write it for users and include:
 
 - what changed;
 - the two downloads, `DriveChat-vX.Y.Z-win-x64-portable.exe` and
-  `DriveChat-vX.Y.Z-win-x64-requires-dotnet10.exe`, and `DriveChat-vX.Y.Z-SHA256SUMS.txt`;
+  `DriveChat-vX.Y.Z-win-x64-requires-dotnet10.exe`;
 - that both are signed by
   **Open Source Developer Krzysztof Kołodziejczak** (Certum), and that SmartScreen may still warn
   while the certificate builds reputation.

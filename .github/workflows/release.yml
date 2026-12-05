@@ -1,7 +1,8 @@
 name: Release
 
 # A version tag tests and builds DriveChat.exe twice (portable, and one that needs .NET 10), signs both after the
-# owner's approval (gh release-signing approve -Tag vX.Y.Z), then verifies, names, hashes and drafts the release.
+# owner's approval (gh release-signing approve -Tag vX.Y.Z), then verifies, names and drafts the release.
+# GitHub shows each file's SHA-256 on the release page.
 # A manual run from a branch builds unsigned test files and never signs or releases.
 on:
   workflow_dispatch:
@@ -99,7 +100,7 @@ jobs:
           name: ${{ github.ref_type == 'tag' && 'signed-release' || 'unsigned-release' }}
           path: dist
 
-      - name: Verify, name and hash
+      - name: Verify and name
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
@@ -118,9 +119,6 @@ jobs:
             # Renaming keeps the signature: it covers the content, not the name.
             Copy-Item -LiteralPath $exe -Destination "out/DriveChat-v$env:VERSION-win-x64-$kind.exe"
           }
-          Get-ChildItem out -Filter *.exe | Sort-Object Name | ForEach-Object {
-            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
-          } | Set-Content -LiteralPath "out/DriveChat-v$env:VERSION-SHA256SUMS.txt"
           Get-ChildItem out | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
 
       - name: Keep the release files
