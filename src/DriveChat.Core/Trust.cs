@@ -53,8 +53,7 @@ public sealed record Person(Guid RequestId, string KeyId, string Handle, string 
 /// </summary>
 public sealed class Trust
 {
-    /// <param name="At">When the approval was made; null for the founder.</param>
-    private sealed record Approved(JoinRequest Request, Guid RequestId, string? By, DateTimeOffset? At);
+    private sealed record Approved(JoinRequest Request, Guid RequestId, string? By);
 
     private readonly Dictionary<Guid, SignedStatement> requests = [];
     private readonly Dictionary<string, Approved> approved = [];
@@ -69,8 +68,7 @@ public sealed class Trust
             if (s.Content is JoinRequest request)
             {
                 requests.Add(s.Id, s);
-                if (s.KeyId == founder) approved.TryAdd(founder, new Approved(request, s.Id, null, null));
-                else FollowNewerName(s, request);
+                if (s.KeyId == founder) approved.TryAdd(founder, new Approved(request, s.Id, null));
             }
             else approvals.Add(s);
 
@@ -79,27 +77,15 @@ public sealed class Trust
         }
     }
 
-    /// <summary>
-    /// The person's latest request made before the approval counts, so a name changed while the approval was on its way wins.
-    /// A later request changes nothing: messages already sent under the approved name must keep counting.
-    /// </summary>
+    /// <summary>The approved request gives the name, so every PC agrees on it whatever else the person asked for.</summary>
     private bool TryApply(SignedStatement s)
     {
         if (s.Content is not Approval approval || !approved.TryGetValue(s.KeyId, out var by)
             || !requests.TryGetValue(approval.RequestId, out var request) || approved.ContainsKey(request.KeyId)) return false;
-        var latest = requests.Values.Where(r => r.KeyId == request.KeyId && r.Content.At <= approval.At).Prepend(request).MaxBy(r => r.Content.At)!;
-        var asked = (JoinRequest)latest.Content;
+        var asked = (JoinRequest)request.Content;
         if (IsTaken(asked.Handle)) return false;
-        approved.Add(request.KeyId, new Approved(asked, latest.Id, by.Request.Handle, approval.At));
+        approved.Add(request.KeyId, new Approved(asked, request.Id, by.Request.Handle));
         return true;
-    }
-
-    /// <summary>A request from before the approval that arrives after it.</summary>
-    private void FollowNewerName(SignedStatement s, JoinRequest request)
-    {
-        if (approved.TryGetValue(s.KeyId, out var a) && a.At is { } at && request.At <= at && request.At > a.Request.At
-            && !approved.Any(other => other.Key != s.KeyId && Names.LookOf(other.Value.Request.Handle) == Names.LookOf(request.Handle)))
-            approved[s.KeyId] = a with { Request = request, RequestId = s.Id };
     }
 
     /// <summary>Also when an approved name only looks the same, such as BILL and BIII.</summary>

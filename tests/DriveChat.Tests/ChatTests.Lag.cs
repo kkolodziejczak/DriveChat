@@ -71,7 +71,7 @@ public sealed partial class ChatTests
     }
 
     [Fact]
-    public void Approving_an_older_request_gives_the_name_the_person_asks_for_now()
+    public void The_approved_request_gives_the_name_even_when_a_newer_one_was_on_its_way()
     {
         var anna = Pc("anna");
         Pc("cara");
@@ -79,13 +79,13 @@ public sealed partial class ChatTests
         var asked = RequestOf(anna, "ben");
         CopyNewFiles(Shared, Lagging);
         var cara = Stranger("cara", folder: Lagging);
-        Stranger("benny", folder: Lagging, pc: "ben"); // Ben changes his name; anna's PC hasn't got it yet
+        Stranger("benny", folder: Lagging, pc: "ben"); // Ben asks under another name; anna's PC hasn't got it yet
 
         anna.Approve(asked);
         Sync();
 
         foreach (var pc in new[] { anna, cara })
-            Assert.Equal("benny", pc.People().Single(p => p.KeyId == IdOf("ben")) is { IsApproved: true } ben ? ben.Handle : null);
+            Assert.Equal("ben", pc.People().Single(p => p.KeyId == IdOf("ben")) is { IsApproved: true } ben ? ben.Handle : null);
     }
 
     [Fact]
