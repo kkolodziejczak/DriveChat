@@ -160,7 +160,7 @@
                       <DockPanel MinHeight="24">
                         <StackPanel x:Name="Actions" DockPanel.Dock="Right" Orientation="Horizontal" Opacity="0">
                           <Button Content="Reply" Style="{StaticResource Quiet}" Click="Reply_Click"/>
-                          <Button Content="Edit" Style="{StaticResource Quiet}" Click="Edit_Click" Visibility="{Binding IsMine, Converter={StaticResource Visible}}"/>
+                          <Button Content="Edit" Style="{StaticResource Quiet}" Click="Edit_Click" Visibility="{Binding CanEdit, Converter={StaticResource Visible}}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal">
                           <TextBlock Text="{Binding Message.SenderName}" FontWeight="SemiBold" VerticalAlignment="Center" MaxWidth="220"

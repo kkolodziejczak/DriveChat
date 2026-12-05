@@ -14,6 +14,11 @@ public sealed class MessageRow(Message message, string? replyToName, bool isMine
     public Message Message => message;
     public string? ReplyToName => replyToName;
     public bool IsMine => isMine;
+
+    /// <summary>Changes with time: <see cref="NoticeTime"/> makes the list ask again.</summary>
+    public bool CanEdit => isMine && message.CanBeEditedAt(DateTimeOffset.UtcNow);
+
+    public void NoticeTime() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanEdit)));
     public bool MentionsMe => mentionsMe;
 
     /// <summary>A long message shows all its lines.</summary>

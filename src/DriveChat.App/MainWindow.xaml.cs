@@ -47,7 +47,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         this.settings = settings;
-        timer.Tick += async (_, _) => await Refresh();
+        timer.Tick += async (_, _) =>
+        {
+            foreach (var row in MessageList.ItemsSource as IEnumerable<MessageRow> ?? []) row.NoticeTime(); // Edit goes after its minutes
+            await Refresh();
+        };
         Loaded += async (_, _) => { await Refresh(); timer.Start(); Composer.Focus(); };
         Activated += async (_, _) => await Refresh();
         Closed += (_, _) => timer.Stop(); // the chats stay open for work that is still running; Windows closes them

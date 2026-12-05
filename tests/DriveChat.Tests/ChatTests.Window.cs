@@ -269,6 +269,17 @@ public sealed partial class ChatTests
         Assert.All([AgentTexts.Skill, AgentTexts.Instructions], text => Assert.Contains(registration, text));
     }
 
+    [Fact]
+    public void Edit_is_offered_only_on_own_messages_in_their_first_minutes()
+    {
+        MessageRow Row(bool mine, TimeSpan age) => new(new Message(Guid.NewGuid(), "c", "general", "anna", "Anna", Via.Human,
+            DateTimeOffset.UtcNow - age, "hi", null, null), null, mine, false);
+
+        Assert.True(Row(mine: true, TimeSpan.FromSeconds(5)).CanEdit); // control
+        Assert.False(Row(mine: true, Message.EditWindow + TimeSpan.FromSeconds(5)).CanEdit);
+        Assert.False(Row(mine: false, TimeSpan.FromSeconds(5)).CanEdit);
+    }
+
     [Theory]
     [InlineData("chats")] // a command of the 0.1.0 draft, from texts copied then
     [InlineData("mcp", "--verbose")]
