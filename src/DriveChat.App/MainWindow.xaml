@@ -192,12 +192,22 @@
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                   <DataTemplate DataType="{x:Type local:MessageRow}">
-                    <StackPanel>
+                    <StackPanel x:Name="Whole">
+                      <Border Background="{StaticResource Warning}" Padding="10,4" Margin="0,0,0,8" Visibility="{Binding HasGap, Converter={StaticResource Visible}}">
+                        <TextBlock Text="{Binding Gap}" FontSize="12"/>
+                      </Border>
                       <DockPanel MinHeight="24">
                         <StackPanel x:Name="Actions" DockPanel.Dock="Right" Orientation="Horizontal" Opacity="0">
                           <Button Content="Reply" Style="{StaticResource Quiet}" Click="Reply_Click"/>
                           <Button Content="Edit" Style="{StaticResource Quiet}" Click="Edit_Click" Visibility="{Binding CanEdit, Converter={StaticResource Visible}}"/>
                         </StackPanel>
+                        <!-- Outlined while someone has not seen it; filled once everyone has. -->
+                        <Grid DockPanel.Dock="Right" Margin="8,0" VerticalAlignment="Center" Background="Transparent" ToolTip="{Binding SeenText}"
+                              AutomationProperties.Name="{Binding SeenText}" Visibility="{Binding HasSeen, Converter={StaticResource Visible}}">
+                          <Path x:Name="Eye" Data="M0.5,5 C3,0.5 13,0.5 15.5,5 C13,9.5 3,9.5 0.5,5 Z" Stroke="{StaticResource Muted}" StrokeThickness="1.2"/>
+                          <Ellipse x:Name="Pupil" Width="4.5" Height="4.5" Stroke="{StaticResource Muted}" StrokeThickness="1.2"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
                         <StackPanel Orientation="Horizontal">
                           <TextBlock Text="{Binding Message.SenderName}" FontWeight="SemiBold" VerticalAlignment="Center" MaxWidth="220"
                                      TextTrimming="CharacterEllipsis" ToolTip="{Binding Message.Sender, StringFormat='@{0}'}"/>
@@ -210,7 +220,8 @@
                       </DockPanel>
                       <Border x:Name="Reply" BorderBrush="#B9BEC7">
                         <StackPanel>
-                          <TextBlock Text="{Binding ReplyLabel}" Foreground="{StaticResource Muted}" FontSize="12"
+                          <TextBlock Text="{Binding Quote}" Foreground="{StaticResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                     Cursor="Hand" ToolTip="Show the message it answers" MouseLeftButtonUp="Quote_Click"
                                      Visibility="{Binding IsReply, Converter={StaticResource Visible}}"/>
                           <Border x:Name="Body" CornerRadius="4" HorizontalAlignment="Left">
                             <local:ShortText x:Name="Short" IsOpen="{Binding IsOpen}">
@@ -226,6 +237,15 @@
                       <DataTrigger Binding="{Binding IsReply}" Value="True">
                         <Setter TargetName="Reply" Property="BorderThickness" Value="3,0,0,0"/>
                         <Setter TargetName="Reply" Property="Padding" Value="10,0,0,0"/>
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding IsSeenByEveryone}" Value="True">
+                        <Setter TargetName="Eye" Property="Fill" Value="#5B6573"/>
+                        <Setter TargetName="Eye" Property="Stroke" Value="#5B6573"/>
+                        <Setter TargetName="Pupil" Property="Fill" Value="White"/>
+                        <Setter TargetName="Pupil" Property="Stroke" Value="White"/>
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding IsFlashing}" Value="True">
+                        <Setter TargetName="Whole" Property="Background" Value="{StaticResource Selected}"/>
                       </DataTrigger>
                       <DataTrigger Binding="{Binding MentionsMe}" Value="True">
                         <Setter TargetName="Body" Property="Background" Value="{StaticResource Warning}"/>

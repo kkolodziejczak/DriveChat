@@ -14,7 +14,8 @@ public partial class MainWindow : Window
     /// <summary>What the window knows about one chat. A problem keeps what was read before.</summary>
     private sealed record ChatView(
         ChatPlace Place, string Title, string? Problem, string? MyHandle, bool IsNameTaken, IReadOnlyList<string> Channels,
-        IReadOnlyList<Message> Messages, IReadOnlyList<Message> New, IReadOnlyList<Person> Waiting, int Unreadable, IReadOnlyList<Person> People)
+        IReadOnlyList<Message> Messages, IReadOnlyList<Message> New, IReadOnlyList<Person> Waiting, int Unreadable, IReadOnlyList<Person> People,
+        IReadOnlyDictionary<Guid, Seen> Seen, IReadOnlyDictionary<Guid, int> MissingBefore)
     {
         public bool IsReady => MyHandle is not null;
     }
@@ -76,14 +77,19 @@ public partial class MainWindow : Window
         try
         {
             chat.AskToJoin();
-            if (chat.Me() is not { } me) return new ChatView(chat.Place, chat.Title, null, null, chat.IsMyNameTaken(), [], [], [], [], chat.Unreadable, []);
+            if (chat.Me() is not { } me) return new ChatView(chat.Place, chat.Title, null, null, chat.IsMyNameTaken(), [], [], [], [], chat.Unreadable, [], Nothing<Seen>(), Nothing<int>());
             if (seenChannel is not null && chat.HasChannel(seenChannel))
+            {
                 chat.MarkRead(Via.Human, chat.ReadNew(Via.Human, seenChannel).Select(m => m.Id).ToList());
-            return new ChatView(chat.Place, chat.Title, null, me.Handle, false, chat.Channels(), chat.Read(), chat.ReadNew(Via.Human), chat.Waiting(), chat.Unreadable, chat.People());
+                chat.MarkSeen(seenChannel);
+            }
+            var channels = chat.Channels();
+            return new ChatView(chat.Place, chat.Title, null, me.Handle, false, channels, chat.Read(), chat.ReadNew(Via.Human), chat.Waiting(), chat.Unreadable,
+                chat.People(), Merged(channels.Select(chat.SeenOf)), Merged(channels.Select(chat.MissingBefore)));
         }
         catch (Exception e) when (ChatException.IsShown(e))
         {
-            return (before ?? new ChatView(chat.Place, chat.Title, null, null, false, [], [], [], [], 0, [])) with { Problem = e.Message };
+            return (before ?? new ChatView(chat.Place, chat.Title, null, null, false, [], [], [], [], 0, [], Nothing<Seen>(), Nothing<int>())) with { Problem = e.Message };
         }
     }
 
@@ -241,11 +247,13 @@ public partial class MainWindow : Window
 
         var messages = OpenChat?.Messages ?? [];
         var me = OpenChat?.MyHandle ?? "";
-        var names = messages.ToDictionary(m => m.Id, m => m.SenderName);
+        var byId = messages.ToDictionary(m => m.Id);
         var rows = messages
             .Where(m => m.Channel == open?.Channel && m.Text.Contains(Search.Text, StringComparison.CurrentCultureIgnoreCase))
-            .Select(m => new MessageRow(m, m.ReplyTo is { } id ? names.GetValueOrDefault(id) : null, m.Sender == me, m.Mentions(me))
+            .Select(m => new MessageRow(m, m.ReplyTo is { } id ? byId.GetValueOrDefault(id) : null, m.Sender == me, m.Mentions(me))
             {
+                Seen = OpenChat!.Seen.GetValueOrDefault(m.Id),
+                MissingBefore = OpenChat.MissingBefore.GetValueOrDefault(m.Id),
                 IsOpen = Search.Text.Length > 0 || openMessages.Contains(m.Id), // a found text must be visible
             })
             .ToList();
@@ -426,6 +434,22 @@ public partial class MainWindow : Window
         if (next is Mode.Writing) return;
         Composer.Focus();
         Composer.CaretIndex = Composer.Text.Length;
+    }
+
+    private static IReadOnlyDictionary<Guid, T> Nothing<T>() => new Dictionary<Guid, T>();
+
+    private static IReadOnlyDictionary<Guid, T> Merged<T>(IEnumerable<IReadOnlyDictionary<Guid, T>> parts) =>
+        parts.SelectMany(p => p).ToDictionary(p => p.Key, p => p.Value);
+
+    /// <summary>Shows the message a reply answers, lit up for a moment.</summary>
+    private async void Quote_Click(object sender, RoutedEventArgs e)
+    {
+        var rows = MessageList.ItemsSource as List<MessageRow> ?? [];
+        if (RowOf(sender).Message.ReplyTo is not { } id || rows.FirstOrDefault(r => r.Message.Id == id) is not { } original) return;
+        MessageList.ScrollIntoView(original);
+        original.IsFlashing = true;
+        await Task.Delay(1500);
+        original.IsFlashing = false;
     }
 
     private void Open_Click(object sender, RoutedEventArgs e)

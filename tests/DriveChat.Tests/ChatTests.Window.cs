@@ -323,6 +323,68 @@ public sealed partial class ChatTests
         Assert.False((bool)Call(window, "ChooseSuggestion", Key.Enter)!); // Enter sends again
     });
 
+    private static Message MessageBy(string name, string text, Guid? replyTo = null) =>
+        new(Guid.NewGuid(), "c", "general", name.ToLowerInvariant(), name, Via.Human, DateTimeOffset.UtcNow, text, replyTo, null);
+
+    [Fact]
+    public void A_reply_quotes_the_first_line_of_what_it_answers()
+    {
+        var original = MessageBy("Anna", "Can you send the plan?\nIt is for Friday.");
+        Assert.Equal("Anna: Can you send the plan?", new MessageRow(MessageBy("Ben", "Yes", original.Id), original, false, false).Quote);
+        Assert.Equal("a message you don't have", new MessageRow(MessageBy("Ben", "Yes", Guid.NewGuid()), null, false, false).Quote);
+    }
+
+    [Theory]
+    [InlineData(1, "1 earlier message is still on its way from OneDrive")]
+    [InlineData(3, "3 earlier messages are still on their way from OneDrive")]
+    public void A_gap_says_how_many_messages_are_on_their_way(int missing, string text) =>
+        Assert.Equal(text, new MessageRow(MessageBy("Ben", "late"), null, false, false) { MissingBefore = missing }.Gap);
+
+    [Fact]
+    public void My_message_shows_who_has_seen_it()
+    {
+        MessageRow Mine(Seen? seen) => new(MessageBy("Anna", "hi"), null, true, false) { Seen = seen };
+
+        Assert.Equal("Seen by Ben · Not yet: Cara", Mine(new Seen(["Ben"], ["Cara"])).SeenText);
+        Assert.Equal("Seen by everyone", Mine(new Seen(["Ben", "Cara"], [])).SeenText);
+        Assert.Equal("Not seen yet", Mine(new Seen([], ["Ben"])).SeenText);
+        Assert.Null(Mine(null).SeenText); // someone else's message, or nobody else in the chat
+        Assert.Null(Mine(new Seen([], [])).SeenText);
+    }
+
+    [Fact]
+    public Task Clicking_a_quote_shows_the_original() => OnUi(async () =>
+    {
+        var anna = Pc("anna");
+        var ben = Pc("ben");
+        var original = anna.Send(Via.Human, "general", "Can you send the plan?");
+        for (var i = 0; i < 30; i++) anna.Send(Via.Human, "general", $"filler {i}");
+        var reply = ben.Reply(Via.Human, original.Id, "Here it is.");
+        var settings = Settings.Create("Anna", [anna.Place]);
+        var window = new MainWindow(settings);
+        var list = new ChatList(settings, () => KeyOf("anna"));
+        opened.Add(list);
+        SetField(window, "chats", list);
+        await (Task)Call(window, "Refresh")!;
+        var rows = (List<MessageRow>)Field<ListBox>(window, "MessageList").ItemsSource;
+
+        Call(window, "Quote_Click", new TextBlock { DataContext = rows.Single(r => r.Message.Id == reply.Id) }, null);
+
+        Assert.True(rows.Single(r => r.Message.Id == original.Id).IsFlashing);
+    });
+
+    [Fact]
+    public void Showing_a_channel_in_the_window_tells_the_others_it_was_seen()
+    {
+        Pc("anna").Send(Via.Human, "general", "hi");
+        var ben = Pc("ben");
+        var view = typeof(MainWindow).GetMethod("View", BindingFlags.NonPublic | BindingFlags.Static)!;
+        view.Invoke(null, [ben, null, null]);
+        Assert.Empty(SeenFiles(Shared)); // control: a channel not shown is not seen
+        view.Invoke(null, [ben, "general", null]);
+        Assert.Single(SeenFiles(Shared));
+    }
+
     [Fact]
     public void Edit_is_offered_only_on_own_messages_in_their_first_minutes()
     {
