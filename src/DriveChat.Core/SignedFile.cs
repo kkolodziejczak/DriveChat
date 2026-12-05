@@ -37,6 +37,9 @@ public sealed class SignedFile
     public static SignedFile? Verify(string json, Guid expectedId) =>
         ParseOwnCache(json) is { } file && file.Id == expectedId && file.HasValidSignature() ? file : null;
 
+    /// <summary>For a file that is replaced, such as a receipt, whose name is not its id.</summary>
+    public static SignedFile? VerifyReplaceable(string json) => ParseOwnCache(json) is { } file && file.HasValidSignature() ? file : null;
+
     /// <summary>For content that <see cref="Verify"/> accepted before it was cached on this PC.</summary>
     public static SignedFile? ParseOwnCache(string json)
     {

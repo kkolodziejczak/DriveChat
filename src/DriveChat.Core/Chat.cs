@@ -199,6 +199,62 @@ public sealed class Chat : IDisposable
         }
     }
 
+    /// <summary>
+    /// Tells the others how far this person has seen the channel: up to the newest posts this PC has with everything they
+    /// name before them. Writes only when that moved.
+    /// </summary>
+    public void MarkSeen(string channel)
+    {
+        lock (gate)
+        {
+            var shown = Read(channel);
+            var shownIds = shown.Select(m => m.Id).ToHashSet();
+            // A post is complete when every post it names is here: complete itself, or here but not shown in this channel.
+            var complete = new HashSet<Guid>();
+            while (shown.Where(m => !complete.Contains(m.Id) && PostOf(m.Id).After.All(id => complete.Contains(id) || (known.Contains(id) && !shownIds.Contains(id))))
+                       .Select(m => complete.Add(m.Id)).ToList().Count > 0) { } // until nothing more: a skewed clock may sort a post first
+            var named = complete.SelectMany(id => PostOf(id).After).ToHashSet();
+            var upTo = shown.Where(m => complete.Contains(m.Id) && !named.Contains(m.Id)).OrderByDescending(m => m.SentAt).Take(Post.MaxAfter).Select(m => m.Id).ToList();
+            if (upTo.Count == 0) return;
+            var mine = folder.ReadSeen(Place.Team, channel).Where(r => r.File.KeyId == key.Id).Select(r => r.Content.UpTo.Order().ToList());
+            if (mine.Any(had => had.SequenceEqual(upTo.Order()))) return;
+            var seen = new SeenUpTo { Team = Place.Team, Channel = channel, UpTo = upTo };
+            folder.WriteSeen(SignedFile.Sign(key, seen.ToJson()), seen);
+        }
+
+    }
+
+    /// <summary>For each of my posts in the channel: who of the others approved here has seen it.</summary>
+    public IReadOnlyDictionary<Guid, Seen> SeenOf(string channel)
+    {
+        lock (gate)
+        {
+            var me = RequireMe();
+            var trust = CurrentTrust();
+            var others = trust.People.Where(p => p.IsApproved && p.KeyId != key.Id).ToList();
+            var reached = folder.ReadSeen(Place.Team, channel)
+                .Where(r => r.File.KeyId != key.Id && trust.ApprovedAs(r.File.KeyId) is not null)
+                .GroupBy(r => r.File.KeyId) // a conflict copy may hold more
+                .ToDictionary(g => g.Key, g => Before(g.SelectMany(r => r.Content.UpTo)));
+            return Read(channel).Where(m => m.Sender == me.Handle).ToDictionary(m => m.Id, m =>
+            {
+                var by = others.Where(p => reached.GetValueOrDefault(p.KeyId)?.Contains(m.Id) == true).ToList();
+                return new Seen([.. by.Select(p => p.Name)], [.. others.Except(by).Select(p => p.Name)]);
+            });
+        }
+    }
+
+    /// <summary>These posts and every post they name, back to the start.</summary>
+    private HashSet<Guid> Before(IEnumerable<Guid> upTo)
+    {
+        var found = new HashSet<Guid>();
+        var next = new Stack<Guid>(upTo);
+        while (next.TryPop(out var id))
+            if (found.Add(id) && events.TryGetValue(id, out var e) && e.Content is Post post)
+                foreach (var earlier in post.After) next.Push(earlier);
+        return found;
+    }
+
     /// <summary>Without edits, which must not make room for more replies.</summary>
     private IReadOnlyList<Message> AsSent(string channel) =>
         Timeline.Build(Title, events.Values.Where(e => e.Content is Post && e.Content.Channel == channel), CurrentTrust());
