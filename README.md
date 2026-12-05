@@ -15,7 +15,7 @@ To build it yourself (needs the .NET 10 SDK): `.\build.ps1` runs the tests and p
 
 ## Start or join a chat
 
-1. Start: share an empty OneDrive folder with edit rights, then choose it in DriveChat.
+1. Start: share an empty OneDrive folder with edit rights, then choose it in DriveChat. Choose your name with care: it cannot be changed later.
 2. Join: in OneDrive, "Add shortcut to My files" on the shared folder, wait until it syncs, then choose it. Someone in the chat clicks **Approve**.
 3. To remove someone, stop sharing the folder with them. They keep what they already received.
 
