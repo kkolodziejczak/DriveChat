@@ -369,14 +369,6 @@ public partial class MainWindow : Window
         if (!row.IsOpen) MessageList.ScrollIntoView(row); // its start may have been scrolled far away
     }
 
-    private async void Delete_Click(object sender, RoutedEventArgs e)
-    {
-        if (open is not { } place) return;
-        var message = RowOf(sender).Message;
-        if (!DeleteDialog.Confirm(this)) return;
-        await Try(all => { all.At(place.Chat).Delete(Via.Human, message.Id); return message; }, ShowSendProblem);
-        await Refresh();
-    }
 
     private static MessageRow RowOf(object button) => (MessageRow)((FrameworkElement)button).DataContext;
 

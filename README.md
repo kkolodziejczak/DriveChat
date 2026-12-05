@@ -27,7 +27,7 @@ Agents use DriveChat through its MCP server, which is `DriveChat.exe mcp`. In Se
 
 ## How it works
 
-- Every message, edit, deletion, join request and approval is one signed file that never changes, so OneDrive never has to merge.
+- Every message, edit, join request and approval is one signed file that never changes, so OneDrive never has to merge. Messages cannot be deleted, and can be edited only in their first 2 minutes.
 - Each person has one key. Windows encrypts it for their account, in `%LOCALAPPDATA%\DriveChat`. Messages count only from keys that the founder, or someone approved through the founder, approved.
 - A name belongs to the first key this PC saw approved for it, so nobody else can join under it, nor under a name that only looks the same (I, l and 1, or O and 0). While one PC waits under a name, another key cannot ask for it. If two keys wait under one name anyway, the first one approved gets it. In the rare case that two people approve different ones before OneDrive brings them each other's approval, their PCs disagree on who has the name, for good; the person then joins again under another name. An approval gives the name in the request that was approved. An approved person could forge a rival for someone's name, which only PCs that join later would believe; the forged approval carries their signature. To use the same name on another PC, save a key file in Settings and choose **Use key file** in the welcome window there. It holds the key and the settings and is not encrypted: whoever has it can write as you, so delete it after use.
 - Each PC keeps the whole history in `%LOCALAPPDATA%\DriveChat`, so deleted files do not remove messages already received.

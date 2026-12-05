@@ -89,7 +89,7 @@ flowchart TD
     ChatList["ChatList<br/>all chats, waits for new"]
     Chat["Chat<br/>send · read · approve"]
     Trust["Trust<br/>who is approved"]
-    Timeline["Timeline<br/>posts + edits + deletes"]
+    Timeline["Timeline<br/>posts + edits"]
     Guard["AgentLoopGuard"]
     Shared["SharedFolder<br/>OneDrive side"]
     Local["LocalState<br/>SQLite history"]
@@ -119,7 +119,7 @@ flowchart TD
 └── channels\
     ├── general\
     │   └── 2026-12-04\
-    │       └── {file id}.json       posts, edits, deletions
+    │       └── {file id}.json       posts and edits
     └── {other channel}\ …
 
 %LOCALAPPDATA%\DriveChat (this PC only)
@@ -159,14 +159,12 @@ classDiagram
   }
   class Post { text; replyTo? }
   class Edit { target; text }
-  class Delete { target }
   SignedFile --> Statement : payload in trust/
   SignedFile --> ChatEvent : payload in channels/
   Statement <|-- JoinRequest
   Statement <|-- Approval
   ChatEvent <|-- Post
   ChatEvent <|-- Edit
-  ChatEvent <|-- Delete
     </pre></div>
     <p class="note">The file name is its id, and the id is a hash of the content and the key. Nobody can put other content under an id that others already know. The team id is inside the signed text, so a file copied into another chat doesn't count there.</p>
   </section>
@@ -259,11 +257,9 @@ flowchart TD
   Q -- no --> Drop["ignored"]
   Q -- yes --> K{"Kind"}
   K -- Post --> P["message"]
-  K -- Edit --> E["replaces the text<br/>(same person, same channel)"]
-  K -- Delete --> D["hides the message<br/>(same person, same channel)"]
+  K -- Edit --> E["replaces the text<br/>(same person, same channel,<br/>within 2 minutes of the post)"]
   P --> M["What you see, sorted by time"]
   E --> M
-  D --> M
     </pre></div>
   </section>
 

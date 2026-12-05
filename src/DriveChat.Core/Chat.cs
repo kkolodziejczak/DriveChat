@@ -179,7 +179,7 @@ public sealed class Chat : IDisposable
         }
     }
 
-    /// <summary>Without edits and deletions, which must not make room for more replies.</summary>
+    /// <summary>Without edits, which must not make room for more replies.</summary>
     private IReadOnlyList<Message> AsSent(string channel) =>
         Timeline.Build(Title, events.Values.Where(e => e.Content is Post && e.Content.Channel == channel), CurrentTrust());
 
@@ -187,17 +187,14 @@ public sealed class Chat : IDisposable
     {
         RequireText(text);
         var own = FindOwn(id);
+        var now = DateTimeOffset.UtcNow;
+        if (!own.CanBeEditedAt(now))
+            throw new ChatException($"Too late to edit: a message can be changed only in its first {Message.EditWindow.TotalMinutes:0} minutes. Send a new message instead.");
         // A mention wakes other agents, so edits would get around the limit on replies.
         if (via == Via.Agent && !Names.MentionsIn(text).IsSubsetOf(Names.MentionsIn(own.Text)))
             throw new ChatException("Not saved: an agent cannot add a mention by editing. Send a new message instead.");
-        Publish(new Edit { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = DateTimeOffset.UtcNow, Target = id, Text = text });
+        Publish(new Edit { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = now, Target = id, Text = text });
         return Find(id);
-    }
-
-    public void Delete(Via via, Guid id)
-    {
-        var own = FindOwn(id);
-        Publish(new Delete { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = DateTimeOffset.UtcNow, Target = id });
     }
 
     private (string Handle, string Name) RequireMe() => Me() ?? throw new ChatException($"Someone in {Title} needs to approve you first.");
@@ -205,12 +202,12 @@ public sealed class Chat : IDisposable
     private Message FindOwn(Guid id)
     {
         var found = Find(id);
-        return found.Sender == RequireMe().Handle ? found : throw new ChatException("You can only edit or delete your own messages.");
+        return found.Sender == RequireMe().Handle ? found : throw new ChatException("You can only edit your own messages.");
     }
 
     private Message Find(Guid id) => Read().FirstOrDefault(m => m.Id == id) ?? throw NotFound(id);
 
-    private static ChatException NotFound(Guid id) => new($"Message {id} was not found, or was deleted.");
+    private static ChatException NotFound(Guid id) => new($"Message {id} was not found.");
 
     private static void RequireText(string text)
     {

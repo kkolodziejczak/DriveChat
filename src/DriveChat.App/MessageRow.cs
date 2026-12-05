@@ -41,7 +41,7 @@ public sealed class MessageRow(Message message, string? replyToName, bool isMine
 
     public bool IsFromAgent => Message.Via == Via.Agent;
     public bool IsReply => Message.ReplyTo is not null;
-    public string ReplyLabel => $"Replying to {ReplyToName ?? "a deleted message"}";
+    public string ReplyLabel => $"Replying to {ReplyToName ?? "a message you don't have"}";
 
     // Read by screen readers as the row's name.
     public override string ToString() => $"{Message.SenderName}{(IsFromAgent ? ", agent" : "")}, {Time}: {Message.Text}";

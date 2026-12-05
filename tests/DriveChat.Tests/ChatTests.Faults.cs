@@ -131,18 +131,14 @@ public sealed partial class ChatTests
         Assert.True(refused is ChatException, $"The edit was accepted and anna's agent sees {anna.ReadNew(Via.Agent).Count} new message(s).");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Agent_cannot_pass_the_reply_limit_by_changing_what_it_sent(bool delete)
+    [Fact]
+    public void Agent_cannot_pass_the_reply_limit_by_changing_what_it_sent()
     {
         Pc("anna");
         var ben = Pc("ben");
         var sent = Enumerable.Range(0, AgentLoopGuard.MaxRepliesPerWindow).Select(i => ben.Send(Via.Agent, "general", $"@anna {i}").Id).ToList();
         Assert.Throws<ChatException>(() => ben.Send(Via.Agent, "general", "@anna more")); // control: the limit is reached
-        foreach (var id in sent)
-            if (delete) ben.Delete(Via.Agent, id);
-            else ben.Edit(Via.Agent, id, "no mention");
+        foreach (var id in sent) ben.Edit(Via.Agent, id, "no mention");
         Assert.Throws<ChatException>(() => ben.Send(Via.Agent, "general", "@anna more"));
     }
 

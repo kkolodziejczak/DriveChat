@@ -57,10 +57,12 @@ public sealed partial class ChatTests : IDisposable
     private static string[] MessageFiles(string folder) =>
         Directory.GetFiles(Path.Combine(folder, "channels"), "*.json", SearchOption.AllDirectories);
 
-    private void ForgeAs(string pc, ChatEvent content)
+    private Guid ForgeAs(string pc, ChatEvent content)
     {
         using var key = KeyOf(pc);
-        new SharedFolder(Shared).WriteEvent(SignedFile.Sign(key, content.ToJson()), content);
+        var file = SignedFile.Sign(key, content.ToJson());
+        new SharedFolder(Shared).WriteEvent(file, content);
+        return file.Id;
     }
 
     private void ForgeAs(string pc, Statement content)
@@ -157,18 +159,30 @@ public sealed partial class ChatTests : IDisposable
     }
 
     [Fact]
-    public void Edit_and_delete_reach_others_and_only_work_on_own_messages()
+    public void Edits_reach_others_and_only_work_on_own_messages()
     {
         var anna = Pc("anna");
         var ben = Pc("ben");
         var id = anna.Send(Via.Human, "general", "first").Id;
         Assert.Throws<ChatException>(() => ben.Edit(Via.Human, id, "x"));
-        Assert.Throws<ChatException>(() => ben.Delete(Via.Human, id));
         anna.Edit(Via.Agent, id, "second");
         var seen = Assert.Single(ben.Read("general"));
         Assert.Equal(("second", Via.Agent), (seen.Text, seen.EditedVia));
-        anna.Delete(Via.Human, id);
-        Assert.Empty(ben.Read("general"));
+    }
+
+    [Fact]
+    public void A_message_can_be_edited_only_in_its_first_minutes()
+    {
+        var anna = Pc("anna");
+        var ben = Pc("ben");
+        var sentAt = DateTimeOffset.UtcNow - Message.EditWindow - TimeSpan.FromMinutes(1);
+        var id = ForgeAs("anna", PostAs("anna") with { SentAt = sentAt, Text = "first" });
+
+        Assert.Contains("Too late", Assert.Throws<ChatException>(() => anna.Edit(Via.Human, id, "second")).Message);
+        ForgeAs("anna", new Edit { Team = anna.Place.Team, Channel = "general", Sender = "anna", Via = Via.Human, SentAt = sentAt + Message.EditWindow + TimeSpan.FromSeconds(1), Target = id, Text = "late" });
+        ForgeAs("anna", new Edit { Team = anna.Place.Team, Channel = "general", Sender = "anna", Via = Via.Human, SentAt = sentAt + Message.EditWindow, Target = id, Text = "in time" });
+
+        Assert.Equal("in time", Assert.Single(ben.Read("general")).Text);
     }
 
     [Fact]
@@ -388,15 +402,15 @@ public sealed partial class ChatTests : IDisposable
     }
 
     [Fact]
-    public void Approved_person_cannot_write_or_delete_as_someone_else()
+    public void Approved_person_cannot_write_or_edit_as_someone_else()
     {
         var anna = Pc("anna");
         Pc("ben");
         var cara = Pc("cara");
         var id = anna.Send(Via.Human, "general", "stay").Id;
         ForgeAs("ben", PostAs("anna"));
-        ForgeAs("ben", new Delete { Team = anna.Place.Team, Channel = "general", Sender = "anna", Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Target = id });
-        ForgeAs("ben", new Delete { Team = anna.Place.Team, Channel = "general", Sender = "ben", Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Target = id });
+        ForgeAs("ben", new Edit { Team = anna.Place.Team, Channel = "general", Sender = "anna", Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Target = id, Text = "changed" });
+        ForgeAs("ben", new Edit { Team = anna.Place.Team, Channel = "general", Sender = "ben", Via = Via.Human, SentAt = DateTimeOffset.UtcNow, Target = id, Text = "changed" });
         Assert.Equal("stay", Assert.Single(cara.Read("general")).Text);
     }
 

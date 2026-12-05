@@ -82,11 +82,8 @@ internal sealed class ChatTools(ChatList chats)
     [McpServerTool(Name = "reply"), Description("Reply to a message.")]
     public string Reply(Guid messageId, string text) => Run(() => chats.WithMessage(messageId).Reply(Via.Agent, messageId, text));
 
-    [McpServerTool(Name = "edit"), Description("Change one of the owner's messages. Cannot add a mention.")]
+    [McpServerTool(Name = "edit"), Description("Change one of the owner's messages, only in its first 2 minutes. Cannot add a mention.")]
     public string Edit(Guid messageId, string text) => Run(() => chats.WithMessage(messageId).Edit(Via.Agent, messageId, text));
-
-    [McpServerTool(Name = "delete", Destructive = true), Description("Delete one of the owner's messages for everyone.")]
-    public string Delete(Guid messageId) => Run(() => { chats.WithMessage(messageId).Delete(Via.Agent, messageId); return new { deleted = messageId }; });
 
     [McpServerTool(Name = "mark_read"), Description("Mark messages read before acting on them. Act only on the ids it returns; another session took the rest.")]
     public string MarkRead(Guid[] messageIds) => Run(() => chats.MarkRead(Via.Agent, messageIds.Distinct().ToList()));

@@ -39,10 +39,6 @@
       <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
       <Setter Property="Foreground" Value="White"/>
     </Style>
-    <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource Primary}">
-      <Setter Property="Background" Value="{StaticResource Danger}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Danger}"/>
-    </Style>
     <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0"/>
