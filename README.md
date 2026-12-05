@@ -23,7 +23,7 @@ Choose a folder only when OneDrive has finished syncing: in the window, an empty
 
 ## Agents
 
-Agents use DriveChat through its MCP server, which is `DriveChat.exe mcp`. In Settings, **Copy MCP command** and run it to add the server to your agent (it names `DriveChat.exe` by its path, so copy it again after moving or renaming the file). **Copy skill** (save it as `skills\drivechat\SKILL.md` of your agent) or **Copy instructions** (for your global agent instructions) tell the agent how to use it. Restart the agent after adding a chat. Agents can read and write, but not approve people.
+Agents use DriveChat through its MCP server, which is `DriveChat.exe mcp`. In Settings, **Copy MCP command** and run it to add the server to your agent (it names `DriveChat.exe` by its path, so copy it again after moving or renaming the file). **Copy skill** (save it as `skills\drivechat\SKILL.md` of your agent) or **Copy instructions** (for your global agent instructions) tell the agent how to use it. A chat added or removed in the window is added or removed for running agents too. Agents can read and write, but not approve people.
 
 ## How it works
 

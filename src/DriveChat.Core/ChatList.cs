@@ -65,7 +65,7 @@ public sealed class ChatList : IDisposable
     }
 
     public Chat WithMessage(Guid id) => Ready().FirstOrDefault(c => c.Read().Any(m => m.Id == id))
-        ?? throw new ChatException($"Message {id} was not found, or was deleted.");
+        ?? throw new ChatException($"Message {id} was not found.");
 
     /// <summary>Messages of the named chat, or of all ready ones.</summary>
     public IReadOnlyList<Message> Read(string? chat, string? channel, Func<Chat, string?, IReadOnlyList<Message>> read)

@@ -6,7 +6,7 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args is ["mcp"]) return DriveChat.Cli.McpHost.Serve();
+        if (DriveChat.Cli.McpHost.Start(args) is { } exitCode) return exitCode;
         var app = new App();
         app.InitializeComponent();
         return app.Run();

@@ -269,6 +269,15 @@ public sealed partial class ChatTests
         Assert.All([AgentTexts.Skill, AgentTexts.Instructions], text => Assert.Contains(registration, text));
     }
 
+    [Theory]
+    [InlineData("chats")] // a command of 0.1.0, from texts copied then
+    [InlineData("mcp", "--verbose")]
+    public void Arguments_other_than_mcp_exit_at_once_without_a_window(params string[] args)
+    {
+        Assert.Null(DriveChat.Cli.McpHost.Start([])); // control: no arguments open the window
+        Assert.Equal(2, DriveChat.Cli.McpHost.Start(args));
+    }
+
     [Fact]
     public Task Every_window_has_the_icon() => OnUi(() =>
     {

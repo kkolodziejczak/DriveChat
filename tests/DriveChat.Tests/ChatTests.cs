@@ -986,12 +986,15 @@ public sealed partial class ChatTests : IDisposable
     {
         UsePc("anna");
         Directory.CreateDirectory(Shared);
-        Assert.Contains("No chat is added yet", Assert.Throws<McpException>(() => new ChatTools(new ChatList(Settings.Create("Anna"))).People()).Message);
+        Settings.Create("Anna").Save();
+        using var live = new LiveChats();
+        Assert.Contains("No chat is added yet", Assert.Throws<McpException>(() => new ChatTools(live).People()).Message);
         using var key = Settings.OpenKey();
         var (settings, place) = Settings.Create("Anna").WithChat(Shared, key, startNew: true);
+        settings.Save();
         using var chats = new ChatList(settings);
         chats.At(place).AskToJoin();
-        var tools = new ChatTools(chats);
+        var tools = new ChatTools(live);
 
         var id = chats.At(place).Send(Via.Human, "general", "two\nlines").Id.ToString();
         Assert.Equal("two\nlines", (string)JsonNode.Parse(tools.Read(onlyNew: true))![0]!["text"]!);
@@ -1000,5 +1003,20 @@ public sealed partial class ChatTests : IDisposable
         Assert.Equal("agent", (string)JsonNode.Parse(tools.Send("general", "--new"))!["via"]!);
         Assert.Throws<McpException>(() => tools.People("nonexistent"));
         Assert.Throws<McpException>(() => tools.Send("nonexistent", "hi"));
+    }
+
+    [Fact]
+    public void Agent_tools_stop_using_a_chat_removed_in_the_window()
+    {
+        var settings = SavedPc();
+        var chat = OpenSaved();
+        using var live = new LiveChats();
+        var tools = new ChatTools(live);
+        Assert.Equal("agent", (string)JsonNode.Parse(tools.Send("general", "before"))!["via"]!); // control
+
+        (settings with { Chats = [] }).Save(); // removed in the window, while the agent runs
+
+        Assert.Throws<McpException>(() => tools.Send("general", "after"));
+        Assert.Equal(["before"], chat.Read("general").Select(m => m.Text));
     }
 }
