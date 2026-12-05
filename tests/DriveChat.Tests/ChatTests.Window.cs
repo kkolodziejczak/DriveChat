@@ -87,11 +87,20 @@ public sealed partial class ChatTests
         var two = ChatsIn("one", "two");
         (two with { Chats = [two.Chats[0]] }).Save();
         var dialog = Activator.CreateInstance(typeof(SettingsDialog), Private, null, [Settings.Load()!], null)!;
-        two.Save(); // drivechat add-chat, while the dialog is open
-        Field<TextBox>(dialog, "PersonName").Text = "Anna-B";
+        two.Save(); // another DriveChat window adds a chat while the dialog is open
+        Field<List<ChatPlace>>(dialog, "removed").Add(two.Chats[0]);
         Call(dialog, "Save_Click", null, null);
-        Assert.Equal("Anna-B", Settings.Load()!.Name); // control: it saved
-        Assert.Equal(two.Chats, Settings.Load()!.Chats);
+        Assert.Equal([two.Chats[1]], Settings.Load()!.Chats);
+    });
+
+    [Fact]
+    public Task Settings_show_the_name_without_a_way_to_change_it() => OnUi(() =>
+    {
+        ChatsIn("one").Save();
+        var dialog = Activator.CreateInstance(typeof(SettingsDialog), Private, null, [Settings.Load()!], null)!;
+        Assert.Equal("Anna", Field<TextBlock>(dialog, "PersonName").Text);
+        Call(dialog, "Save_Click", null, null);
+        Assert.Equal("Anna", Settings.Load()!.Name);
     });
 
     [Fact]
@@ -132,25 +141,6 @@ public sealed partial class ChatTests
         File.WriteAllText(Path.Combine(Settings.Home, "settings.json"), "{");
         Call(dialog, "SaveKeyFile_Click", null, null);
         Assert.Contains("damaged", Field<TextBlock>(dialog, "Problem").Text);
-    });
-
-    [Fact]
-    public Task Settings_save_other_changes_while_the_name_is_taken_in_a_waiting_chat() => OnUi(() =>
-    {
-        var anna = Pc("anna");
-        Stranger("zed", pc: "first-zed");
-        anna.Approve(RequestOf(anna, "zed"));
-        UsePc("second-zed");
-        using (var key = Settings.OpenKey())
-            Settings.Create("Zed", [anna.Place]).WithChat(Directory.CreateDirectory(Path.Combine(root, "extra")).FullName, key, startNew: true).Settings.Save();
-        var dialog = Activator.CreateInstance(typeof(SettingsDialog), Private, null, [Settings.Load()!], null)!;
-        Field<TextBox>(dialog, "PersonName").Text = "Anna";
-        Call(dialog, "Save_Click", null, null);
-        Assert.Contains("already in this chat", Field<TextBlock>(dialog, "Problem").Text); // control: a new name is checked
-        Field<TextBox>(dialog, "PersonName").Text = "Zed";
-        Field<List<ChatPlace>>(dialog, "removed").Add(Settings.Load()!.Chats[1]);
-        Call(dialog, "Save_Click", null, null);
-        Assert.Equal([anna.Place], Settings.Load()!.Chats);
     });
 
     [Fact]
@@ -200,6 +190,21 @@ public sealed partial class ChatTests
     });
 
     [Fact]
+    public Task Add_chat_sits_at_the_bottom_of_the_sidebar_above_the_status_line() => OnUi(() =>
+    {
+        var window = new MainWindow(Settings.Create("Anna", []));
+        var content = (FrameworkElement)window.Content;
+        var footer = (Border)((DockPanel)Field<TextBlock>(window, "StatusText").Parent).Parent;
+        var addChat = ((DockPanel)footer.Parent).Children.OfType<Button>().Single();
+        content.Measure(new Size(760, 430));
+        content.Arrange(new Rect(0, 0, 760, 430));
+
+        var bottom = addChat.TranslatePoint(new Point(0, addChat.ActualHeight + addChat.Margin.Bottom), footer).Y;
+        Assert.Equal("+ Add chat", addChat.Content);
+        Assert.Equal(0, bottom, 0.5);
+    });
+
+    [Fact]
     public Task Welcome_shows_the_icon_sharp() => OnUi(() =>
     {
         var dialog = (WelcomeDialog)Activator.CreateInstance(typeof(WelcomeDialog), Private, null, [], null)!;
@@ -232,7 +237,7 @@ public sealed partial class ChatTests
 
         name.Text = "Zed";
         await Until(() => button.IsEnabled);
-        Assert.Equal("Others mention you as @zed", nameLine.Text);
+        Assert.Equal("Others mention you as @zed. You cannot change it later.", nameLine.Text);
 
         name.Text = "Zed Nowak";
         Assert.False(button.IsEnabled); // at once, before the folder is checked again

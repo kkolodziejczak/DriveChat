@@ -22,7 +22,7 @@ public partial class SettingsDialog : Window
     {
         InitializeComponent();
         settings = current;
-        PersonName.Text = settings.Name; // also fills the hint
+        PersonName.Text = settings.Name;
         ShowChats();
     }
 
@@ -42,9 +42,6 @@ public partial class SettingsDialog : Window
         settings = settings.WithoutChat(place);
         ShowChats();
     }
-
-    private void Name_Changed(object sender, TextChangedEventArgs e) => NameHint.Text = PersonName.Text.Trim() == settings.Name
-        ? "Your name belongs to the key on this PC." : "Chats where you are approved keep your old name.";
 
     private void SaveKeyFile_Click(object sender, RoutedEventArgs e)
     {
@@ -84,8 +81,7 @@ public partial class SettingsDialog : Window
         {
             // From disk, because another DriveChat window may have added chats while this was open.
             var chats = (Settings.Load() ?? settings).Chats.Except(removed).ToList();
-            var changed = Settings.Create(PersonName.Text.Trim(), chats);
-            if (changed.Name != settings.Name) changed.RequireFreeName(); // a name kept is not taken from anyone
+            var changed = settings with { Chats = chats };
             changed.Save();
             settings = changed;
             DialogResult = true;

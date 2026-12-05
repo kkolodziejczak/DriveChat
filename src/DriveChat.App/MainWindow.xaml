@@ -26,53 +26,51 @@
               <TextBlock x:Name="StatusText" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
             </DockPanel>
           </Border>
-          <DockPanel VerticalAlignment="Top" Margin="0,12,0,0">
-            <Button DockPanel.Dock="Bottom" Content="+ Add chat" Margin="14,12" Click="AddChat_Click"/>
-            <ListBox x:Name="Sidebar" BorderThickness="0" Background="Transparent" Padding="6,0" SelectionChanged="Sidebar_Changed"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Chats and channels">
-              <ListBox.Resources>
-                <DataTemplate DataType="{x:Type local:ChatRow}">
-                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Place.Folder}"/>
-                </DataTemplate>
-                <DataTemplate DataType="{x:Type local:ChannelRow}">
-                  <DockPanel Margin="10,0,0,0">
-                    <Border DockPanel.Dock="Right" Background="{StaticResource Accent}" CornerRadius="10" MinWidth="20" Padding="6,1"
-                            Visibility="{Binding HasUnread, Converter={StaticResource Visible}}">
-                      <TextBlock Text="{Binding Unread}" Foreground="White" FontSize="12" HorizontalAlignment="Center"/>
-                    </Border>
-                    <TextBlock Text="{Binding Name, StringFormat='# {0}'}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-                  </DockPanel>
-                </DataTemplate>
-                <DataTemplate DataType="{x:Type local:NewChannelRow}">
-                  <Button Content="+ New channel" Style="{StaticResource Quiet}" Foreground="Black" HorizontalContentAlignment="Left"
-                          Padding="10,0" Margin="0,0,0,8" Click="NewChannel_Click" AutomationProperties.Name="{Binding Label}"/>
-                </DataTemplate>
-              </ListBox.Resources>
-              <ListBox.ItemContainerStyle>
-                <Style TargetType="ListBoxItem">
-                  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                  <Setter Property="Focusable" Value="{Binding CanOpen}"/>
-                  <Setter Property="Template">
-                    <Setter.Value>
-                      <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Face" Background="Transparent" CornerRadius="4" Padding="10,7"><ContentPresenter/></Border>
-                        <ControlTemplate.Triggers>
-                          <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions>
-                              <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
-                              <Condition Binding="{Binding CanOpen}" Value="True"/>
-                            </MultiDataTrigger.Conditions>
-                            <Setter TargetName="Face" Property="Background" Value="{StaticResource Hover}"/>
-                          </MultiDataTrigger>
-                          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Face" Property="Background" Value="{StaticResource Selected}"/></Trigger>
-                        </ControlTemplate.Triggers>
-                      </ControlTemplate>
-                    </Setter.Value>
-                  </Setter>
-                </Style>
-              </ListBox.ItemContainerStyle>
-            </ListBox>
-          </DockPanel>
+          <Button DockPanel.Dock="Bottom" Content="+ Add chat" Margin="14,12" Click="AddChat_Click"/>
+          <ListBox x:Name="Sidebar" BorderThickness="0" Background="Transparent" Padding="6,0" Margin="0,12,0,0" SelectionChanged="Sidebar_Changed"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Chats and channels">
+            <ListBox.Resources>
+              <DataTemplate DataType="{x:Type local:ChatRow}">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Place.Folder}"/>
+              </DataTemplate>
+              <DataTemplate DataType="{x:Type local:ChannelRow}">
+                <DockPanel Margin="10,0,0,0">
+                  <Border DockPanel.Dock="Right" Background="{StaticResource Accent}" CornerRadius="10" MinWidth="20" Padding="6,1"
+                          Visibility="{Binding HasUnread, Converter={StaticResource Visible}}">
+                    <TextBlock Text="{Binding Unread}" Foreground="White" FontSize="12" HorizontalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Text="{Binding Name, StringFormat='# {0}'}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                </DockPanel>
+              </DataTemplate>
+              <DataTemplate DataType="{x:Type local:NewChannelRow}">
+                <Button Content="+ New channel" Style="{StaticResource Quiet}" Foreground="Black" HorizontalContentAlignment="Left"
+                        Padding="10,0" Margin="0,0,0,8" Click="NewChannel_Click" AutomationProperties.Name="{Binding Label}"/>
+              </DataTemplate>
+            </ListBox.Resources>
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Focusable" Value="{Binding CanOpen}"/>
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                      <Border x:Name="Face" Background="Transparent" CornerRadius="4" Padding="10,7"><ContentPresenter/></Border>
+                      <ControlTemplate.Triggers>
+                        <MultiDataTrigger>
+                          <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                            <Condition Binding="{Binding CanOpen}" Value="True"/>
+                          </MultiDataTrigger.Conditions>
+                          <Setter TargetName="Face" Property="Background" Value="{StaticResource Hover}"/>
+                        </MultiDataTrigger>
+                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Face" Property="Background" Value="{StaticResource Selected}"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </ListBox.ItemContainerStyle>
+          </ListBox>
         </DockPanel>
       </Border>
 
