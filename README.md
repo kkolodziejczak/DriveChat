@@ -4,9 +4,14 @@ A small Windows chat that needs no server: a chat is a shared OneDrive or ShareP
 
 ## Download and start
 
-Download `DriveChat-X.Y.Z-win-x64.zip` from [Releases](https://github.com/kkolodziejczak/DriveChat/releases), unzip it anywhere and open `DriveChat.exe`; nothing to install. Both programs are code-signed; Windows SmartScreen may still warn at the first start while the certificate builds reputation. To update, close DriveChat and replace the folder. To remove it, delete the folder; your history and settings stay in `%LOCALAPPDATA%\DriveChat`.
+DriveChat is one file. From [Releases](https://github.com/kkolodziejczak/DriveChat/releases), download either:
 
-To build it yourself (needs the .NET 10 SDK): `.\build.ps1` runs the tests and puts both unsigned programs in `dist\`.
+- `DriveChat-vX.Y.Z-win-x64-portable.exe`: includes .NET, so it runs anywhere (about 70 MB).
+- `DriveChat-vX.Y.Z-win-x64-requires-dotnet10.exe`: about 8 MB, needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) for Windows x64.
+
+Save it as `DriveChat.exe` in a folder of your choice and open it; nothing to install. It is code-signed; Windows SmartScreen may still warn at the first start while the certificate builds reputation. To update, close DriveChat and replace the file, keeping its name, so your agents still find it. To remove it, delete the file; your history and settings stay in `%LOCALAPPDATA%\DriveChat`.
+
+To build it yourself (needs the .NET 10 SDK): `.\build.ps1` runs the tests and puts both kinds, unsigned, in `dist\`.
 
 ## Start or join a chat
 
@@ -18,7 +23,7 @@ Choose a folder only when OneDrive has finished syncing: in the window, an empty
 
 ## Agents
 
-In Settings, **Copy skill** (save it as `skills\drivechat\SKILL.md` of your agent) or **Copy instructions** (for your global agent instructions). To use MCP instead of commands, **Copy MCP command** and run it. The copied text names the `drivechat` program by its path, so copy it again after moving the folder. Restart the agent after adding a chat. Agents can read and write, but not approve people.
+In Settings, **Copy skill** (save it as `skills\drivechat\SKILL.md` of your agent) or **Copy instructions** (for your global agent instructions). To use MCP instead of commands, **Copy MCP command** and run it. The copied text names `DriveChat.exe` by its path: started with arguments, such as `DriveChat.exe chats`, the same file is the `drivechat` command, and `DriveChat.exe mcp` the MCP server. Copy the text again after moving or renaming the file. In a terminal the prompt can come back before the output, because Windows does not wait for a windowed program; agents do wait. Restart the agent after adding a chat. Agents can read and write, but not approve people.
 
 ## How it works
 

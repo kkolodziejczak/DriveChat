@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>DriveChat</AssemblyName>
+    <StartupObject>DriveChat.App.Program</StartupObject>
     <ApplicationIcon>DriveChat.ico</ApplicationIcon>
     <RootNamespace>DriveChat.App</RootNamespace>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -14,5 +15,6 @@
     <EmbeddedResource Include="..\..\skill\drivechat\SKILL.md" LogicalName="SKILL.md" />
     <EmbeddedResource Include="..\..\skill\AGENTS-snippet.md" LogicalName="AGENTS-snippet.md" />
     <ProjectReference Include="..\DriveChat.Core\DriveChat.Core.csproj" />
+    <ProjectReference Include="..\DriveChat.Cli\DriveChat.Cli.csproj" />
   </ItemGroup>
 </Project>
