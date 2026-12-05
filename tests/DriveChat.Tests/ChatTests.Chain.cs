@@ -18,6 +18,20 @@ public sealed partial class ChatTests
     }
 
     [Fact]
+    public void Calls_inside_one_scan_share_it_and_the_next_call_sees_new_files()
+    {
+        var anna = Pc("anna");
+        var ben = Pc("ben");
+        using (ben.OneScan())
+        {
+            Assert.Empty(ben.Read("general")); // listed once, here
+            anna.Send(Via.Human, "general", "hi");
+            Assert.Empty(ben.Read("general")); // the same listing: a window refresh shows one moment
+        }
+        Assert.Equal("hi", Assert.Single(ben.Read("general")).Text);
+    }
+
+    [Fact]
     public void A_post_names_the_newest_posts_its_pc_had_in_the_channel()
     {
         var anna = Pc("anna");

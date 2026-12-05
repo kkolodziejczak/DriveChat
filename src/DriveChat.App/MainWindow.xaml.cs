@@ -76,6 +76,7 @@ public partial class MainWindow : Window
     {
         try
         {
+            using var scan = chat.OneScan(); // one listing of the folder for everything below
             chat.AskToJoin();
             if (chat.Me() is not { } me) return new ChatView(chat.Place, chat.Title, null, null, chat.IsMyNameTaken(), [], [], [], [], chat.Unreadable, [], Nothing<Seen>(), Nothing<int>());
             if (seenChannel is not null && chat.HasChannel(seenChannel))

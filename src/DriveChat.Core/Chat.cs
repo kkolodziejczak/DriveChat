@@ -10,6 +10,10 @@ public sealed class Chat : IDisposable
     private readonly Dictionary<Guid, SignedEvent> events = [];
     private readonly List<SignedStatement> statements = []; // in the order received
     private readonly HashSet<Guid> known = [];
+    private long takenIn; // grows with every file this PC takes in; what is built from the files is kept until it grows
+    private (long TakenIn, Trust Trust)? builtTrust;
+    private (long TakenIn, IReadOnlyList<Message> All)? builtTimeline;
+    private int scansShared; // above 0, calls use the folder as last listed
     private LocalState? state;
     private long lastReceived;
     private bool isDisposed;
@@ -133,7 +137,8 @@ public sealed class Chat : IDisposable
         {
             RequireMe();
             if (channel is not null && !HasChannel(channel)) folder.RequireChannel(channel);
-            return Timeline.Build(Title, events.Values.Where(e => channel is null || e.Content.Channel == channel), CurrentTrust());
+            var all = AllMessages();
+            return channel is null ? all : all.Where(m => m.Channel == channel).ToList();
         }
     }
 
@@ -306,8 +311,38 @@ public sealed class Chat : IDisposable
         }
     }
 
+    /// <summary>
+    /// Lists the folder now, and lets every call until disposal use that listing, as a window refresh does: listing
+    /// thousands of files for every call is what makes a long history slow.
+    /// </summary>
+    public IDisposable OneScan()
+    {
+        lock (gate)
+        {
+            Scan();
+            scansShared++;
+        }
+        return new SharedScan(this);
+    }
+
+    private sealed class SharedScan(Chat chat) : IDisposable
+    {
+        private bool isDisposed;
+
+        public void Dispose()
+        {
+            lock (chat.gate)
+            {
+                if (isDisposed) return;
+                isDisposed = true;
+                chat.scansShared--;
+            }
+        }
+    }
+
     private void Scan()
     {
+        if (scansShared > 0) return;
         Receive(State()); // what another program on this PC received
         var scan = folder.ReadUnknown(known, Place.Team);
         Unreadable = scan.Unreadable;
@@ -342,11 +377,23 @@ public sealed class Chat : IDisposable
     private void Remember(SignedFile file)
     {
         if (!known.Add(file.Id)) return;
+        takenIn++;
         if (Statement.Parse(file.Payload) is { } statement) statements.Add(new SignedStatement(file.Id, file.KeyId, statement));
         else if (ChatEvent.Parse(file.Payload) is { } content) events[file.Id] = new SignedEvent(file.Id, file.KeyId, content);
     }
 
-    private Trust CurrentTrust() => new(Place.Team, statements);
+    private Trust CurrentTrust()
+    {
+        if (builtTrust is not { } built || built.TakenIn != takenIn) builtTrust = built = (takenIn, new Trust(Place.Team, statements));
+        return built.Trust;
+    }
+
+    /// <summary>Every channel's messages, built again only after new files came in.</summary>
+    private IReadOnlyList<Message> AllMessages()
+    {
+        if (builtTimeline is not { } built || built.TakenIn != takenIn) builtTimeline = built = (takenIn, Timeline.Build(Title, events.Values, CurrentTrust()));
+        return built.All;
+    }
 
     public void Dispose()
     {
