@@ -54,9 +54,15 @@ public abstract record ChatEvent
 
 public sealed record Post : ChatEvent
 {
+    public const int MaxAfter = 8;
+
     public required string Text { get; init; }
     public Guid? ReplyTo { get; init; }
-    protected override bool HasValidContent => IsValidText(Text);
+
+    /// <summary>The newest posts in the channel that the sender's PC had: a PC that lacks one knows it is still on its way.</summary>
+    public IReadOnlyList<Guid> After { get; init; } = [];
+
+    protected override bool HasValidContent => IsValidText(Text) && After.Count <= MaxAfter;
 }
 
 /// <summary>Counts only within <see cref="Message.EditWindow"/> after the post.</summary>

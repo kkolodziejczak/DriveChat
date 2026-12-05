@@ -175,7 +175,27 @@ public sealed class Chat : IDisposable
             var me = RequireMe();
             var now = DateTimeOffset.UtcNow;
             if (via == Via.Agent) AgentLoopGuard.RequireAllowed(AsSent(channel), text, replyTo, now);
-            return Find(Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo }));
+            return Find(Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo, After = Newest(channel) }));
+        }
+    }
+
+    /// <summary>The posts in the channel that no other post here names yet: everything else comes before them.</summary>
+    private IReadOnlyList<Guid> Newest(string channel)
+    {
+        var shown = Read(channel);
+        var named = shown.SelectMany(m => PostOf(m.Id).After).ToHashSet();
+        return shown.Where(m => !named.Contains(m.Id)).OrderByDescending(m => m.SentAt).Take(Post.MaxAfter).Select(m => m.Id).ToList();
+    }
+
+    private Post PostOf(Guid id) => (Post)events[id].Content;
+
+    /// <summary>Posts that name posts this PC has not received yet, with how many: OneDrive is still bringing those.</summary>
+    public IReadOnlyDictionary<Guid, int> MissingBefore(string channel)
+    {
+        lock (gate)
+        {
+            return Read(channel).Select(m => (m.Id, Missing: PostOf(m.Id).After.Count(id => !known.Contains(id))))
+                .Where(m => m.Missing > 0).ToDictionary(m => m.Id, m => m.Missing);
         }
     }
 
