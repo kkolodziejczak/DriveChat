@@ -151,8 +151,15 @@ public sealed partial class ChatTests
     {
         if (Environment.GetEnvironmentVariable("DRIVECHAT_SNAPS") is not { Length: > 0 } folder) return;
         var content = (FrameworkElement)window.Content;
-        var bitmap = new RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(content);
+        var area = new Rect(0, 0, content.ActualWidth, content.ActualHeight);
+        var picture = new DrawingVisual();
+        using (var draw = picture.RenderOpen())
+        {
+            draw.DrawRectangle(window.Background ?? Brushes.White, null, area); // the content alone has no background: it would come out transparent
+            draw.DrawRectangle(new VisualBrush(content), null, area);
+        }
+        var bitmap = new RenderTargetBitmap((int)area.Width, (int)area.Height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(picture);
         var png = new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(Path.Combine(folder, $"{name}.png"));
