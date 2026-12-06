@@ -95,12 +95,15 @@ public sealed class ChatList : IDisposable
         return byChat.SelectMany(g => g.Key.MarkRead(reader, g.ToList())).ToList();
     }
 
+    /// <summary>Says where the owner adds one, so an agent can tell them.</summary>
+    public const string NoChats = "No chat is added yet. Ask the owner to add one with + Add chat in the DriveChat window.";
+
     private List<Chat> Ready()
     {
         var summaries = Summaries();
         var ready = All.Where((_, i) => summaries[i].Status == ChatStatus.Ready).ToList();
         if (ready.Count > 0) return ready;
-        throw new ChatException(All.Count == 0 ? "No chat is added yet." : string.Join("\n",
+        throw new ChatException(All.Count == 0 ? NoChats : string.Join("\n",
             summaries.Select(s => s.Problem ?? $"Someone in {s.Chat} needs to approve you first.")));
     }
 

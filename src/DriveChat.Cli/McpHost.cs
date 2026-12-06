@@ -197,7 +197,7 @@ internal sealed class ChatTools(LiveChats live)
         var chats = live.Current();
         return title is not null ? chats.Named(title)
             : chats.All is [var only] ? only
-            : chats.All.Count == 0 ? throw new ChatException("No chat is added yet.") : throw new ChatException($"Name the chat: {string.Join(", ", chats.All.Select(c => c.Title))}");
+            : chats.All.Count == 0 ? throw new ChatException(ChatList.NoChats) : throw new ChatException($"Name the chat: {string.Join(", ", chats.All.Select(c => c.Title))}");
     }
 
     private IReadOnlyList<Message> Select(string? chat, string? channel, bool onlyNew, bool onlyMentions) =>

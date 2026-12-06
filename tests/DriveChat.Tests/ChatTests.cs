@@ -997,7 +997,8 @@ public sealed partial class ChatTests : IDisposable
         Directory.CreateDirectory(Shared);
         Settings.Create("Anna").Save();
         using var live = new LiveChats();
-        Assert.Contains("No chat is added yet", Assert.Throws<McpException>(() => new ChatTools(live).People()).Message);
+        Assert.Contains("+ Add chat", Assert.Throws<McpException>(() => new ChatTools(live).People()).Message); // where the owner fixes it
+        Assert.Contains("+ Add chat", Assert.Throws<McpException>(() => new ChatTools(live).Send("general", "hi")).Message);
         using var key = Settings.OpenKey();
         var (settings, place) = Settings.Create("Anna").WithChat(Shared, key, startNew: true);
         settings.Save();
