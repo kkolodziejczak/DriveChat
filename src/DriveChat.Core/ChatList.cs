@@ -63,9 +63,11 @@ public sealed class ChatList : IDisposable
     public Chat ForChannel(string? chatId, string channel)
     {
         if (chatId is not null) return WithId(chatId);
-        var summaries = Summaries(); // once, so a chat cannot turn unavailable between the check and the choice
+        // One look at the chats: a chat that turns unavailable after it still counts with the channels it had.
+        var summaries = Summaries();
         var unavailable = summaries.FirstOrDefault(s => s.Status == ChatStatus.Unavailable);
-        return Ready(summaries).Where(c => c.HasChannel(channel)).ToList() switch
+        var listed = summaries.Where(s => s.Channels.Contains(channel)).Select(s => s.Id).ToHashSet();
+        return Ready(summaries).Where(c => listed.Contains(c.Id) || c.HasChannel(channel)).ToList() switch
         {
             [_] when unavailable is not null => throw new ChatException($"{unavailable.Chat} is unavailable and may have a channel '{channel}' too. Name the chat by its id."),
             [var only] => only,
@@ -102,7 +104,8 @@ public sealed class ChatList : IDisposable
 
     public IReadOnlyList<Guid> MarkRead(Via reader, IReadOnlyCollection<Guid> ids)
     {
-        // Every id is checked before any is marked, so a mistake claims nothing; a chat that fails to mark gives back what the others marked.
+        // Every id is checked before any is marked, so a mistake claims nothing. Each chat has its own database, so a chat
+        // that fails to mark gives back what the others marked; only a crash in between leaves those marked.
         var byChat = ids.GroupBy(WithMessage).ToList();
         var marked = new List<(Chat Chat, IReadOnlyList<Guid> Ids)>();
         try
@@ -111,7 +114,11 @@ public sealed class ChatList : IDisposable
         }
         catch
         {
-            foreach (var (chat, won) in marked) chat.Unmark(reader, won);
+            foreach (var (chat, won) in marked)
+            {
+                try { chat.Unmark(reader, won); }
+                catch (Exception e) when (ChatException.IsShown(e)) { } // the first failure is the one to report
+            }
             throw;
         }
         return marked.SelectMany(m => m.Ids).ToList();

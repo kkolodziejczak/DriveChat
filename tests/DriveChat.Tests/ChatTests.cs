@@ -724,6 +724,25 @@ public sealed partial class ChatTests : IDisposable
     }
 
     [Fact]
+    public void A_page_of_one_chat_refuses_a_before_from_another()
+    {
+        UsePc("anna");
+        var settings = Settings.Create("Anna");
+        using (var key = Settings.OpenKey())
+            foreach (var name in new[] { "team", "private" })
+                settings = settings.WithChat(Directory.CreateDirectory(Path.Combine(root, name)).FullName, key, startNew: true).Settings;
+        settings.Save();
+        var chats = new ChatList(settings);
+        opened.Add(chats);
+        foreach (var chat in chats.All) chat.AskToJoin();
+        var elsewhere = Titled(chats, "private").Send(Via.Human, "general", "elsewhere").Id;
+        Titled(chats, "team").Send(Via.Human, "general", "here");
+        using var live = new LiveChats();
+
+        Assert.Contains("not in this chat", Assert.Throws<McpException>(() => new ChatTools(live).Read(chat: Titled(chats, "team").Id, before: elsewhere.ToString())).Message);
+    }
+
+    [Fact]
     public void Chats_are_separate_but_one_agent_call_covers_all()
     {
         var chats = TwoChats(out _);

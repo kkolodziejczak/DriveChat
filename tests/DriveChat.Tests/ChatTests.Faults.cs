@@ -232,6 +232,37 @@ public sealed partial class ChatTests
     }
 
     [Fact]
+    public void Message_is_not_reported_as_failed_when_reading_the_local_history_after_writing_fails()
+    {
+        var anna = Pc("anna");
+        var path = Settings.StatePathOf(anna.Place); // anna's, before ben's PC is in use
+        var ben = Pc("ben");
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using var damageAfterWrite = db.CreateCommand();
+            damageAfterWrite.CommandText = "CREATE TRIGGER damage AFTER INSERT ON files WHEN NEW.id NOT LIKE 'x%' BEGIN INSERT INTO files(id, json) VALUES('x' || NEW.id, 'not json'); END";
+            damageAfterWrite.ExecuteNonQuery();
+        }
+
+        Assert.Equal("once", anna.Send(Via.Human, "general", "once").Text);
+        Assert.Equal("once", Assert.Single(ben.Read()).Text);
+    }
+
+    [Fact]
+    public void A_person_writing_in_another_channel_does_not_reset_the_reply_limit_here()
+    {
+        var anna = Pc("anna");
+        var ben = Pc("ben");
+        anna.CreateChannel("social");
+        for (var i = 0; i < AgentLoopGuard.MaxRepliesPerWindow; i++) ben.Send(Via.Agent, "general", $"@anna {i}");
+        anna.Send(Via.Human, "social", "lunch?");
+        Assert.Throws<ChatException>(() => ben.Send(Via.Agent, "general", "@anna more"));
+        anna.Send(Via.Human, "general", "stop");
+        ben.Send(Via.Agent, "general", "@anna ok"); // control: a person writing here resets it
+    }
+
+    [Fact]
     public void Request_with_a_blank_name_is_refused()
     {
         var anna = Pc("anna");

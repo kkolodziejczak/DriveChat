@@ -186,7 +186,7 @@ public sealed class Chat : IDisposable
         {
             var me = RequireMe();
             var now = DateTimeOffset.UtcNow;
-            if (via == Via.Agent) AgentLoopGuard.RequireAllowed(AsSent(), text, replyTo, now);
+            if (via == Via.Agent) AgentLoopGuard.RequireAllowed(AsSent(), channel, text, replyTo, now);
             var id = Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo, After = Newest(channel) });
             // Not read back: once the file is written, a failure to read would report a sent message as failed, and a retry would post it twice.
             return new Message(id, Title, Id, channel, me.Handle, me.Name, via, now, text, replyTo, null);
@@ -284,7 +284,9 @@ public sealed class Chat : IDisposable
         if (via == Via.Agent && !Names.MentionsIn(text).IsSubsetOf(Names.MentionsIn(own.Text)))
             throw new ChatException("Not saved: an agent cannot add a mention by editing. Send a new message instead.");
         Publish(new Edit { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = now, Target = id, Text = text });
-        return Find(id);
+        // The timeline drops an agent edit that adds a mention to the text it replaces, which may have changed meanwhile.
+        return Find(id) is var after && after.Text == text ? after
+            : throw new ChatException("Not saved: the message was changed meanwhile. Read it again before editing.");
     }
 
     private (string Handle, string Name) RequireMe() => Me() ?? throw new ChatException($"Someone in {Title} needs to approve you first.");
@@ -315,7 +317,9 @@ public sealed class Chat : IDisposable
         {
             var file = SignedFile.Sign(key, payload);
             if (!State().Add([file], () => write(file))) Remember(file);
-            Receive(State());
+            // Written, so others have it: failing to take in what else arrived must not report it as failed. The next scan takes it in.
+            try { Receive(State()); }
+            catch (Exception e) when (ChatException.IsShown(e)) { Remember(file); }
             return file.Id;
         }
     }
