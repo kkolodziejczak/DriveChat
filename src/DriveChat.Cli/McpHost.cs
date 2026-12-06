@@ -86,6 +86,22 @@ internal sealed class LiveChats : IDisposable
         }
     }
 
+    private readonly HashSet<Guid> claimed = []; // by this server, which is one agent session
+
+    /// <summary>
+    /// Claims the ids and gives back those this session holds, including ones it claimed before: an agent whose client
+    /// gave up on mark_read after the claim was saved gets them again when it retries, instead of losing them.
+    /// </summary>
+    public IReadOnlyList<Guid> Claim(IReadOnlyList<Guid> ids)
+    {
+        var won = Current().MarkRead(Via.Agent, ids);
+        lock (gate)
+        {
+            claimed.UnionWith(won);
+            return ids.Where(claimed.Contains).ToList();
+        }
+    }
+
     public void Dispose()
     {
         foreach (var list in opened) list.Dispose();
@@ -190,9 +206,9 @@ internal sealed class ChatTools(LiveChats live)
         Run(() => live.Current().WithMessage(messageId).Edit(Via.Agent, messageId, text));
 
     [McpServerTool(Name = "mark_read", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Claim messages before acting on them. Act only on the ids it gives back: another session of the agent took the rest.")]
+     Description("Claim messages before acting on them. Act only on the ids it gives back: another session of the agent took the rest. Asking again gives back what this session claimed. Claims hold on this PC only: an agent on another of the owner's PCs may claim the same message, so run one agent per chat on one PC.")]
     public string MarkRead([Description("Message ids, as read, search or wait give them.")] Guid[] messageIds) =>
-        Run(() => live.Current().MarkRead(Via.Agent, messageIds.Distinct().ToList()));
+        Run(() => live.Claim(messageIds.Distinct().ToList()));
 
     private static string Run<T>(Func<T> action)
     {

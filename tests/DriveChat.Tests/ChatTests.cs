@@ -1033,7 +1033,8 @@ public sealed partial class ChatTests : IDisposable
         var id = chats.At(place).Send(Via.Human, "general", "two\nlines").Id.ToString();
         Assert.Equal("two\nlines", (string)JsonNode.Parse(tools.Read(onlyNew: true))!["messages"]![0]!["text"]!);
         Assert.Contains(id, tools.MarkRead([Guid.Parse(id)]));
-        Assert.DoesNotContain(id, tools.MarkRead([Guid.Parse(id)])); // another session claimed it already
+        using (var otherSession = new LiveChats())
+            Assert.DoesNotContain(id, new ChatTools(otherSession).MarkRead([Guid.Parse(id)])); // this session claimed it already
         Assert.Equal("agent", (string)JsonNode.Parse(tools.Send("general", "--new"))!["via"]!);
         Assert.Throws<McpException>(() => tools.People("nonexistent"));
         Assert.Throws<McpException>(() => tools.Send("nonexistent", "hi"));

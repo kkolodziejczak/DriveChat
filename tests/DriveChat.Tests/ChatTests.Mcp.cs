@@ -154,6 +154,33 @@ public sealed partial class ChatTests
     }
 
     [Fact]
+    public async Task A_session_that_asks_again_gets_its_claim_back_and_no_other_session_gets_it()
+    {
+        SavedPc();
+        var id = OpenSaved().Send(Via.Human, "general", "deploy?").Id;
+        await using var first = await Connect();
+        await using var second = await Connect();
+        var claim = new Dictionary<string, object?> { ["messageIds"] = new[] { id } };
+
+        Assert.Equal([id], Ids(await CallJson(first, "mark_read", claim)));
+        Assert.Equal([id], Ids(await CallJson(first, "mark_read", claim))); // a retry after a timeout
+        Assert.Empty(Ids(await CallJson(second, "mark_read", claim)));
+
+        static Guid[] Ids(JsonElement ids) => [.. ids.EnumerateArray().Select(i => i.GetGuid())];
+    }
+
+    [Fact]
+    public async Task mark_read_says_its_claims_hold_on_this_pc_only()
+    {
+        SavedPc();
+        await using var client = await Connect();
+
+        var tool = (await client.ListToolsAsync()).Single(t => t.Name == "mark_read");
+
+        Assert.Contains("on this PC", tool.Description);
+    }
+
+    [Fact]
     public async Task A_blank_search_is_refused_rather_than_giving_everything()
     {
         SavedPc();
