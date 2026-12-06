@@ -166,11 +166,16 @@
               </StackPanel>
             </Border>
 
+            <!-- The latest messages first; older ones on request or when scrolled to the top. -->
+            <Grid DockPanel.Dock="Top" Margin="0,8,0,0">
+              <Button x:Name="OlderButton" Content="Show older messages" HorizontalAlignment="Center" Padding="12,3" Click="Older_Click" Visibility="Collapsed"/>
+              <TextBlock x:Name="OlderText" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,4" Visibility="Collapsed"/>
+            </Grid>
             <Grid>
               <TextBlock x:Name="Empty" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               <ListBox x:Name="MessageList" BorderThickness="0" Padding="10,8" Background="Transparent"
                        ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
-                       AutomationProperties.Name="Messages">
+                       ScrollViewer.ScrollChanged="Messages_ScrollChanged" AutomationProperties.Name="Messages">
                 <ListBox.CommandBindings>
                   <CommandBinding Command="Copy" Executed="Copy_Executed"/>
                 </ListBox.CommandBindings>

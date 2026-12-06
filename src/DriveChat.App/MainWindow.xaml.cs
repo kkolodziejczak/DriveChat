@@ -41,6 +41,8 @@ public partial class MainWindow : Window
     private IReadOnlyList<ChatView> shown = [];
     private Mode mode = new Mode.Writing();
     private Place? open;
+    private Guid? oldestLoaded; // of the open channel; null shows its latest messages
+    private bool arranging; // the list is being filled, so its scrolling is not the user's
     private string beforeEditing = "";
     private MentionTyping.Query? mentionQuery;
     private int? dismissedMentionAt;
@@ -167,6 +169,7 @@ public partial class MainWindow : Window
         SetMode(new Mode.Writing());
         if (open is not null) drafts[open] = Composer.Text;
         open = place;
+        oldestLoaded = null;
         Composer.Text = place is null ? "" : drafts.GetValueOrDefault(place, "");
         Search.Clear();
         SelectOpenRow();
@@ -249,24 +252,72 @@ public partial class MainWindow : Window
         var messages = OpenChat?.Messages ?? [];
         var me = OpenChat?.MyHandle ?? "";
         var byId = messages.ToDictionary(m => m.Id);
-        var rows = messages
-            .Where(m => m.Channel == open?.Channel && m.Text.Contains(Search.Text, StringComparison.CurrentCultureIgnoreCase))
+        var searching = Search.Text.Length > 0;
+        var page = searching // a search looks through the whole channel
+            ? new ChannelPage(ChannelMessages().Where(m => m.Text.Contains(Search.Text, StringComparison.CurrentCultureIgnoreCase)).ToList(), false)
+            : ChannelPage.Of(ChannelMessages(), oldestLoaded);
+        var rows = page.Shown
             .Select(m => new MessageRow(m, m.ReplyTo is { } id ? byId.GetValueOrDefault(id) : null, m.Sender == me, m.Mentions(me))
             {
                 Seen = OpenChat!.Seen.GetValueOrDefault(m.Id),
                 MissingBefore = OpenChat.MissingBefore.GetValueOrDefault(m.Id),
-                IsOpen = Search.Text.Length > 0 || openMessages.Contains(m.Id), // a found text must be visible
+                IsOpen = searching || openMessages.Contains(m.Id), // a found text must be visible
             })
             .ToList();
+        arranging = true;
         MessageList.ItemsSource = rows;
-        Empty.Text = rows.Count > 0 ? "" : Search.Text.Length > 0 ? "No messages found" : open?.Channel is null ? "No channels yet" : "No messages yet";
+        Empty.Text = rows.Count > 0 ? "" : searching ? "No messages found" : open?.Channel is null ? "No channels yet" : "No messages yet";
+        ShowTop(page.HasOlder, shown: rows.Count > 0 && !searching);
 
         MessageList.SelectedItem = rows.FirstOrDefault(r => r.Message.Id == selected);
         MessageList.UpdateLayout();
         if (atEnd && rows.Count > 0) MessageList.ScrollIntoView(rows[^1]);
         else scroll?.ScrollToVerticalOffset(offset);
         if (hadFocus && MessageList.SelectedItem is not null) (MessageList.ItemContainerGenerator.ContainerFromItem(MessageList.SelectedItem) as ListBoxItem)?.Focus();
+        Dispatcher.InvokeAsync(() => arranging = false, DispatcherPriority.ContextIdle); // after the scrolling this caused
     }
+
+    private IReadOnlyList<Message> ChannelMessages() => (OpenChat?.Messages ?? []).Where(m => m.Channel == open?.Channel).ToList();
+
+    private void ShowTop(bool hasOlder, bool shown)
+    {
+        OlderButton.Visibility = shown && hasOlder ? Visibility.Visible : Visibility.Collapsed;
+        OlderText.Text = $"Start of #{open?.Channel}";
+        OlderText.Visibility = shown && !hasOlder ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void Older_Click(object sender, RoutedEventArgs e) => ShowOlder();
+
+    /// <summary>Scrolling up to the top loads the next older messages, as the button does.</summary>
+    private void Messages_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (arranging || e.VerticalChange >= 0 || e.VerticalOffset > 0 || OlderButton.Visibility != Visibility.Visible) return;
+        OlderButton.Visibility = Visibility.Collapsed;
+        OlderText.Text = "Loading older messages…";
+        OlderText.Visibility = Visibility.Visible;
+        Dispatcher.InvokeAsync(ShowOlder, DispatcherPriority.Background); // after the text is on screen
+    }
+
+    /// <summary>Adds the next <see cref="ChannelPage.Size"/> older messages above, and keeps the message that was first where it was.</summary>
+    private void ShowOlder()
+    {
+        var first = (MessageList.ItemsSource as List<MessageRow>)?.FirstOrDefault()?.Message.Id;
+        var scroll = FindScrollViewer(MessageList);
+        var wasAt = TopOf(first, scroll);
+        oldestLoaded = ChannelPage.Older(ChannelMessages(), oldestLoaded);
+        ShowMessages(keepPosition: true);
+        if (wasAt is null || RowWith(first) is not { } row) return;
+        MessageList.ScrollIntoView(row);
+        MessageList.UpdateLayout();
+        if (TopOf(first, scroll) is { } nowAt) scroll!.ScrollToVerticalOffset(scroll.VerticalOffset + nowAt - wasAt.Value);
+    }
+
+    private MessageRow? RowWith(Guid? message) => (MessageList.ItemsSource as List<MessageRow>)?.FirstOrDefault(r => r.Message.Id == message);
+
+    private double? TopOf(Guid? message, ScrollViewer? scroll) =>
+        scroll is not null && RowWith(message) is { } row && MessageList.ItemContainerGenerator.ContainerFromItem(row) is ListBoxItem item
+            ? item.TranslatePoint(new Point(), scroll).Y
+            : null;
 
     private static ScrollViewer? FindScrollViewer(DependencyObject parent)
     {
@@ -445,8 +496,13 @@ public partial class MainWindow : Window
     /// <summary>Shows the message a reply answers, lit up for a moment.</summary>
     private async void Quote_Click(object sender, RoutedEventArgs e)
     {
-        var rows = MessageList.ItemsSource as List<MessageRow> ?? [];
-        if (RowOf(sender).Message.ReplyTo is not { } id || rows.FirstOrDefault(r => r.Message.Id == id) is not { } original) return;
+        if (RowOf(sender).Message.ReplyTo is not { } id) return;
+        if (RowWith(id) is null && Search.Text.Length == 0 && ChannelMessages().Any(m => m.Id == id))
+        {
+            oldestLoaded = id; // older than the page: load back to it
+            ShowMessages(keepPosition: true);
+        }
+        if (RowWith(id) is not { } original) return;
         MessageList.ScrollIntoView(original);
         original.IsFlashing = true;
         await Task.Delay(1500);

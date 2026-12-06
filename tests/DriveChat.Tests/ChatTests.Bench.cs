@@ -101,6 +101,28 @@ public sealed partial class ChatTests
         watch.Restart();
         await (Task)Call(window, "Refresh")!;
         Note("window: next Refresh, nothing new (each 3 s)", watch.Elapsed.TotalMilliseconds, "ms");
+        Note("window: rows in the message list", ((List<MessageRow>)Field<System.Windows.Controls.ListBox>(window, "MessageList").ItemsSource).Count, "rows");
+
+        // The same on screen, where the rows are laid out and drawn.
+        var shown = new MainWindow(settings) { Left = -10000, Top = -10000, Width = 900, Height = 600, ShowInTaskbar = false, ShowActivated = false };
+        var shownList = new ChatList(settings, () => KeyOf("ben"));
+        opened.Add(shownList);
+        SetField(shown, "chats", shownList);
+        var messages = Field<System.Windows.Controls.ListBox>(shown, "MessageList");
+        var gate = Field<SemaphoreSlim>(shown, "chatGate");
+        watch.Restart();
+        shown.Show(); // which refreshes on its own
+        while (messages.ItemsSource is null) await Task.Delay(1);
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Note("window on screen: open, refresh and draw", watch.Elapsed.TotalMilliseconds, "ms");
+        await gate.WaitAsync();
+        gate.Release();
+        watch.Restart();
+        Call(shown, "ShowMessages", true); // what a refresh with a new message redraws
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Note("window on screen: redraw the list", watch.Elapsed.TotalMilliseconds, "ms");
+        shown.Close();
+        await gate.WaitAsync();
 
         File.AppendAllText(BenchOut, report.ToString());
     });
