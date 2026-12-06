@@ -6,7 +6,7 @@ Set-Location $PSScriptRoot
 function Invoke-DotNet { dotnet @args; if ($LASTEXITCODE -ne 0) { throw "dotnet $($args[0]) failed" } }
 
 [string[]]$versionArgument = if ($Version) { "-p:Version=$Version" } else { @() }
-Invoke-DotNet test tests/DriveChat.Tests -c Release --nologo -v q @versionArgument
+Invoke-DotNet test tests/DriveChat.Tests -c Release --nologo -v q --filter 'Category!=Benchmark' @versionArgument # bench.ps1 runs the benchmark
 if (Test-Path dist) { Remove-Item dist -Recurse -Force }
 # One DriveChat.exe, twice: with the .NET runtime inside, and a small one that needs the .NET 10 Desktop Runtime.
 # dotnet compresses only a runtime the file carries.

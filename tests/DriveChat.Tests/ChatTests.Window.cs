@@ -366,11 +366,12 @@ public sealed partial class ChatTests
         opened.Add(list);
         SetField(window, "chats", list);
         await (Task)Call(window, "Refresh")!;
-        var rows = (List<MessageRow>)Field<ListBox>(window, "MessageList").ItemsSource;
+        List<MessageRow> Rows() => (List<MessageRow>)Field<ListBox>(window, "MessageList").ItemsSource;
+        Assert.DoesNotContain(Rows(), r => r.Message.Id == original.Id); // control: older than the latest 20
 
-        Call(window, "Quote_Click", new TextBlock { DataContext = rows.Single(r => r.Message.Id == reply.Id) }, null);
+        Call(window, "Quote_Click", new TextBlock { DataContext = Rows().Single(r => r.Message.Id == reply.Id) }, null);
 
-        Assert.True(rows.Single(r => r.Message.Id == original.Id).IsFlashing);
+        Assert.True(Rows().Single(r => r.Message.Id == original.Id).IsFlashing);
     });
 
     [Fact]

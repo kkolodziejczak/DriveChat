@@ -18,6 +18,45 @@ public sealed partial class ChatTests
     }
 
     [Fact]
+    public void Calls_inside_one_scan_share_it_and_the_next_call_sees_new_files()
+    {
+        var anna = Pc("anna");
+        var ben = Pc("ben");
+        ben.Read();
+        anna.Send(Via.Human, "general", "before");
+        using (ben.OneScan())
+        {
+            Assert.Single(ben.Read("general")); // listed once, here
+            anna.Send(Via.Human, "general", "hi");
+            Assert.Single(ben.Read("general")); // the same listing: a window refresh shows one moment
+            var onAnotherThread = 0;
+            var other = new Thread(() => onAnotherThread = ben.Read("general").Count);
+            other.Start();
+            other.Join();
+            Assert.Equal(2, onAnotherThread); // another thread lists
+        }
+        Assert.Equal(["before", "hi"], ben.Read("general").Select(m => m.Text));
+    }
+
+    [Fact]
+    public void A_chat_closed_inside_one_scan_says_so()
+    {
+        var anna = Pc("anna");
+        using var scan = anna.OneScan();
+        anna.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => anna.Read("general"));
+    }
+
+    [Fact]
+    public void Changing_what_was_read_does_not_change_the_chat()
+    {
+        var anna = Pc("anna");
+        anna.Send(Via.Human, "general", "hi");
+        if (anna.Read() is IList<Message> { IsReadOnly: false } list) list.Clear();
+        Assert.Single(anna.Read());
+    }
+
+    [Fact]
     public void A_post_names_the_newest_posts_its_pc_had_in_the_channel()
     {
         var anna = Pc("anna");
