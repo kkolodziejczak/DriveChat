@@ -67,8 +67,8 @@ public sealed partial class ChatTests
 
         // A PC that receives the whole history: verify every file, store it, build the timeline.
         UsePc("ben");
-        Time("first read after the history arrives (cold)", () => ben.Read("general").Count);
-        Time("read again, nothing new (warm)", () => ben.Read("general").Count);
+        Assert.Equal(count, Time("first read after the history arrives (cold)", () => ben.Read("general").Count)); // the times are for all of it
+        Assert.Equal(count, Time("read again, nothing new (warm)", () => ben.Read("general").Count));
         Time("Me() (scan for new files)", () => ben.Me());
         Time("ReadNew(human)", () => ben.ReadNew(Via.Human).Count);
         Time("MissingBefore", () => ben.MissingBefore("general").Count);
@@ -83,12 +83,12 @@ public sealed partial class ChatTests
 
         // A restart: the history is already local.
         var settings = Settings.Create("Ben", [ben.Place]);
-        Time("restart: open chat and first read", () =>
+        Assert.Equal(count + 1, Time("restart: open chat and first read", () =>
         {
             var again = new Chat(settings, ben.Place, KeyOf("ben"));
             opened.Add(again);
             return again.Read("general").Count;
-        });
+        })); // and ben's "one more"
 
         // The window: one 3-second refresh, and showing the channel.
         var window = new MainWindow(settings);
@@ -112,7 +112,8 @@ public sealed partial class ChatTests
         var gate = Field<SemaphoreSlim>(shown, "chatGate");
         watch.Restart();
         shown.Show(); // which refreshes on its own
-        while (messages.ItemsSource is null) await Task.Delay(1);
+        for (var waited = Stopwatch.StartNew(); messages.ItemsSource is null; await Task.Delay(1))
+            if (waited.Elapsed > TimeSpan.FromMinutes(1)) throw new TimeoutException("The window did not show the chat.");
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Note("window on screen: open, refresh and draw", watch.Elapsed.TotalMilliseconds, "ms");
         await gate.WaitAsync();

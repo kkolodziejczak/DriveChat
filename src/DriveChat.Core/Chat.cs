@@ -13,7 +13,7 @@ public sealed class Chat : IDisposable
     private long takenIn; // grows with every file this PC takes in; what is built from the files is kept until it grows
     private (long TakenIn, Trust Trust)? builtTrust;
     private (long TakenIn, IReadOnlyList<Message> All)? builtTimeline;
-    private int scansShared; // above 0, calls use the folder as last listed
+    private readonly ThreadLocal<int> scansShared = new(); // above 0, this thread's calls use the folder as last listed
     private LocalState? state;
     private long lastReceived;
     private bool isDisposed;
@@ -312,15 +312,15 @@ public sealed class Chat : IDisposable
     }
 
     /// <summary>
-    /// Lists the folder now, and lets every call until disposal use that listing, as a window refresh does: listing
-    /// thousands of files for every call is what makes a long history slow.
+    /// Lists the folder now, and lets this thread's calls until disposal use that listing, as a window refresh does:
+    /// listing thousands of files for every call is what makes a long history slow. Other threads still list.
     /// </summary>
     public IDisposable OneScan()
     {
         lock (gate)
         {
             Scan();
-            scansShared++;
+            scansShared.Value++;
         }
         return new SharedScan(this);
     }
@@ -333,16 +333,17 @@ public sealed class Chat : IDisposable
         {
             lock (chat.gate)
             {
-                if (isDisposed) return;
+                if (isDisposed || chat.isDisposed) return;
                 isDisposed = true;
-                chat.scansShared--;
+                chat.scansShared.Value--;
             }
         }
     }
 
     private void Scan()
     {
-        if (scansShared > 0) return;
+        ObjectDisposedException.ThrowIf(isDisposed, this);
+        if (scansShared.Value > 0) return;
         Receive(State()); // what another program on this PC received
         var scan = folder.ReadUnknown(known, Place.Team);
         Unreadable = scan.Unreadable;
@@ -388,10 +389,11 @@ public sealed class Chat : IDisposable
         return built.Trust;
     }
 
-    /// <summary>Every channel's messages, built again only after new files came in.</summary>
+    /// <summary>Every channel's messages, built again only after new files came in. Read-only, as every caller gets it.</summary>
     private IReadOnlyList<Message> AllMessages()
     {
-        if (builtTimeline is not { } built || built.TakenIn != takenIn) builtTimeline = built = (takenIn, Timeline.Build(Title, events.Values, CurrentTrust()));
+        if (builtTimeline is not { } built || built.TakenIn != takenIn)
+            builtTimeline = built = (takenIn, Timeline.Build(Title, events.Values, CurrentTrust()).ToList().AsReadOnly());
         return built.All;
     }
 
@@ -399,9 +401,11 @@ public sealed class Chat : IDisposable
     {
         lock (gate)
         {
+            if (isDisposed) return;
             isDisposed = true;
             state?.Dispose();
             key.Dispose();
+            scansShared.Dispose();
         }
     }
 }

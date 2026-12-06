@@ -32,4 +32,9 @@ public sealed record SeenUpTo
 public sealed record Seen(IReadOnlyList<string> By, IReadOnlyList<string> NotYet)
 {
     public bool ByEveryone => NotYet.Count == 0;
+
+    /// <summary>The same names, so the window knows when an eye changed.</summary>
+    public bool Equals(Seen? other) => other is not null && By.SequenceEqual(other.By) && NotYet.SequenceEqual(other.NotYet);
+
+    public override int GetHashCode() => HashCode.Combine(By.Count, NotYet.Count);
 }
