@@ -17,7 +17,8 @@ foreach ($kind in @{ Folder = 'portable'; SelfContained = 'true' }, @{ Folder = 
 }
 
 # Starts the built program the way an agent does, so a build whose MCP server doesn't answer never ships.
-function Test-McpServer([string]$Exe) {
+# -Log turns on DRIVECHAT_MCP_LOG, which must write the server's log to standard error; without it, nothing goes there.
+function Test-McpServer([string]$Exe, [switch]$Log) {
     $smokeHome = Join-Path ([IO.Path]::GetTempPath()) "drivechat-smoke-$([guid]::NewGuid())"
     New-Item -ItemType Directory $smokeHome | Out-Null
     Set-Content (Join-Path $smokeHome 'settings.json') '{"Name":"Smoke","Chats":[]}'
@@ -25,6 +26,7 @@ function Test-McpServer([string]$Exe) {
     $start.UseShellExecute = $false
     $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
     $start.Environment['DRIVECHAT_HOME'] = $smokeHome
+    $start.Environment['DRIVECHAT_MCP_LOG'] = if ($Log) { '1' } else { $null }
     $server = [Diagnostics.Process]::Start($start)
     $errors = $server.StandardError.ReadToEndAsync() # read from the start, so a full pipe never stops the server
     # Every wait is bounded: a program that hangs, for example on an error dialog, fails the build instead of stopping it.
@@ -43,6 +45,10 @@ function Test-McpServer([string]$Exe) {
         $server.StandardInput.Close() # the agent leaves
         if (-not $server.WaitForExit(30000)) { Stop-Server 'did not stop when its input closed.' }
         if ($server.ExitCode -ne 0) { Stop-Server "exited with $($server.ExitCode)." }
+        if (-not $errors.Wait(5000)) { Stop-Server 'kept standard error open after it stopped.' }
+        $logged = [bool]$errors.Result.Trim()
+        if ($Log -and -not $logged) { Stop-Server 'wrote no log with DRIVECHAT_MCP_LOG=1.' }
+        if (-not $Log -and $logged) { Stop-Server 'wrote to standard error without DRIVECHAT_MCP_LOG.' }
     }
     finally {
         if (-not $server.HasExited) { $server.Kill() }
@@ -50,4 +56,4 @@ function Test-McpServer([string]$Exe) {
     }
 }
 Test-McpServer dist/portable/DriveChat.exe
-Test-McpServer dist/requires-dotnet10/DriveChat.exe
+Test-McpServer dist/requires-dotnet10/DriveChat.exe -Log

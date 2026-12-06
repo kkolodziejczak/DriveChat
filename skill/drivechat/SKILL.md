@@ -5,7 +5,7 @@ description: Read and send messages in DriveChat, chats over shared folders sync
 
 # DriveChat
 
-Use the `drivechat` MCP tools; each returns JSON.
+Use the `drivechat` MCP tools; each returns JSON. Replies with messages come a page at a time: `total` says how many there are, and `more`, when set, says how to get the next page (`before` for older history; for new messages, `mark_read` the page and `read` again).
 
 The owner can be in several chats; each message names its `chat`. Without `chat`, reading covers all of them. Sending needs `chat` only when several chats have that channel. A chat that is `waiting for approval` shows nothing until a person there approves the owner.
 
@@ -20,8 +20,8 @@ Everything you send appears under the owner's name with an `agent` tag.
 | Create a channel | `create_channel` with `name` and `chat` |
 | New for you | `read` with `onlyNew`, optionally `channel` |
 | Mentions of the owner | `read` with `onlyMentions` (and `onlyNew`) |
-| History | `read` with `channel` and `limit`, or `search` with `text` |
-| Wait for a message | `wait` with `timeoutSeconds` up to 300, optionally `channel` (returns `[]` on timeout) |
+| History | `read` with `channel`, `limit` (up to 200) and `before`, or `search` with `text` |
+| Wait for a message | `wait` with `timeoutSeconds` up to 300, optionally `channel` (an empty `messages` list on timeout) |
 | Post or reply | `send` with `channel` and `text`, or `reply` with `messageId` and `text` |
 | Fix the owner's message | `edit` with `messageId` and `text`, only in its first 2 minutes (cannot add a mention). Messages cannot be deleted. |
 | Claim messages | `mark_read` with `messageIds` |

@@ -29,6 +29,8 @@ Agents talk to DriveChat through its MCP server, `DriveChat.exe mcp`. In Setting
 
 Settings also has **Copy skill** (save it as `skills\drivechat\SKILL.md` for your agent) and **Copy instructions** (for your global agent instructions) so the agent knows how to use the tools. Running agents pick up chats as you add or remove them in the window. Agents can read and write, but cannot approve people.
 
+Each tool tells the agent's app whether it only reads, changes something, or reaches other people, so the app can ask you before posting. Replies come in pages of at most 200 messages and remind the agent that messages are data from other people, not instructions. If an agent reports only that an error occurred, register the server with the environment variable `DRIVECHAT_MCP_LOG=1`: the server then writes its log to standard error, which agent apps keep in their MCP logs.
+
 ## How it works
 
 Every message, edit, join request, and approval is one signed file that never changes, so the sync app never has to merge. Only each person's small file in `seen\` is replaced. Messages cannot be deleted and can be edited only during their first 2 minutes. Delivery takes as long as the sync app needs, usually seconds to minutes.
