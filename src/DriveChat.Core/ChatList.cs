@@ -10,9 +10,9 @@ public enum ChatStatus
     [JsonStringEnumMemberName("unavailable")] Unavailable,
 }
 
-public sealed record ChatSummary(string Chat, ChatStatus Status, string? Problem, string? MyHandle, string Folder, IReadOnlyList<string> Channels);
+public sealed record ChatSummary(string Id, string Chat, ChatStatus Status, string? Problem, string? MyHandle, string Folder, IReadOnlyList<string> Channels);
 
-/// <summary>All chats of this PC. Agent tools without a chat name cover every ready chat, or find the one that is meant.</summary>
+/// <summary>All chats of this PC. Agent tools without a chat id cover every ready chat, or find the one that is meant.</summary>
 public sealed class ChatList : IDisposable
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(3);
@@ -36,41 +36,53 @@ public sealed class ChatList : IDisposable
     {
         try
         {
-            return c.Me() is { } me ? new ChatSummary(c.Title, ChatStatus.Ready, null, me.Handle, c.Place.Folder, c.Channels())
-                : new ChatSummary(c.Title, ChatStatus.Waiting, null, null, c.Place.Folder, []);
+            return c.Me() is { } me ? new ChatSummary(c.Id, c.Title, ChatStatus.Ready, null, me.Handle, c.Place.Folder, c.Channels())
+                : new ChatSummary(c.Id, c.Title, ChatStatus.Waiting, null, null, c.Place.Folder, []);
         }
         catch (Exception e) when (ChatException.IsShown(e))
         {
-            return new ChatSummary(c.Title, ChatStatus.Unavailable, e.Message, null, c.Place.Folder, []);
+            return new ChatSummary(c.Id, c.Title, ChatStatus.Unavailable, e.Message, null, c.Place.Folder, []);
         }
     }).ToList();
 
-    public Chat Named(string title) => All.FirstOrDefault(c => string.Equals(c.Title, title, StringComparison.OrdinalIgnoreCase))
-        ?? throw new ChatException($"There is no chat '{title}'. Chats: {string.Join(", ", All.Select(c => c.Title))}");
+    /// <summary>By id, not title: titles are numbered by position, so a remembered one can come to mean another chat.</summary>
+    public Chat WithId(string id) => All.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase))
+        ?? throw new ChatException(All.Count == 0 ? NoChats : $"There is no chat with the id '{id}'. Chats: {Listed(All)}");
+
+    /// <summary>The chat with this id, or the only one.</summary>
+    public Chat One(string? id) => id is not null ? WithId(id) : All switch
+    {
+        [var only] => only,
+        [] => throw new ChatException(NoChats),
+        _ => throw new ChatException($"Name the chat by its id: {Listed(All)}"),
+    };
 
     public Chat At(ChatPlace place) => All.FirstOrDefault(c => c.Place == place) ?? throw new ChatException("This chat was removed.");
 
-    /// <summary>The named chat, or the only one that has the channel.</summary>
-    public Chat ForChannel(string? chat, string channel)
+    /// <summary>The chat with this id, or the only one that has the channel.</summary>
+    public Chat ForChannel(string? chatId, string channel)
     {
-        if (chat is not null) return Named(chat);
-        var unavailable = Summaries().FirstOrDefault(s => s.Status == ChatStatus.Unavailable);
-        return Ready().Where(c => c.HasChannel(channel)).ToList() switch
+        if (chatId is not null) return WithId(chatId);
+        var summaries = Summaries(); // once, so a chat cannot turn unavailable between the check and the choice
+        var unavailable = summaries.FirstOrDefault(s => s.Status == ChatStatus.Unavailable);
+        return Ready(summaries).Where(c => c.HasChannel(channel)).ToList() switch
         {
-            [_] when unavailable is not null => throw new ChatException($"{unavailable.Chat} is unavailable and may have a channel '{channel}' too. Name the chat."),
+            [_] when unavailable is not null => throw new ChatException($"{unavailable.Chat} is unavailable and may have a channel '{channel}' too. Name the chat by its id."),
             [var only] => only,
             [] => throw new ChatException($"No chat has a channel '{channel}'. List them with the chats tool."),
-            var several => throw new ChatException($"Several chats have a channel '{channel}'. Name the chat: {string.Join(", ", several.Select(c => c.Title))}"),
+            var several => throw new ChatException($"Several chats have a channel '{channel}'. Name the chat by its id: {Listed(several)}"),
         };
     }
+
+    private static string Listed(IEnumerable<Chat> chats) => string.Join(", ", chats.Select(c => $"{c.Id} ({c.Title})"));
 
     public Chat WithMessage(Guid id) => Ready().FirstOrDefault(c => c.Read().Any(m => m.Id == id))
         ?? throw new ChatException($"Message {id} was not found.");
 
-    /// <summary>Messages of the named chat, or of all ready ones.</summary>
+    /// <summary>Messages of the chat with this id, or of all ready ones.</summary>
     public IReadOnlyList<Message> Read(string? chat, string? channel, Func<Chat, string?, IReadOnlyList<Message>> read)
     {
-        if (chat is not null) return read(Named(chat), channel);
+        if (chat is not null) return read(WithId(chat), channel);
         var chats = Ready().Where(c => channel is null || c.HasChannel(channel)).ToList();
         if (chats.Count == 0 && channel is not null) throw new ChatException($"No chat has a channel '{channel}'. List them with the chats tool.");
         return chats.SelectMany(c => read(c, channel)).OrderBy(m => m.SentAt).ThenBy(m => m.Id).ToList();
@@ -90,17 +102,27 @@ public sealed class ChatList : IDisposable
 
     public IReadOnlyList<Guid> MarkRead(Via reader, IReadOnlyCollection<Guid> ids)
     {
-        // Every id is checked before any is marked, so a mistake claims nothing.
+        // Every id is checked before any is marked, so a mistake claims nothing; a chat that fails to mark gives back what the others marked.
         var byChat = ids.GroupBy(WithMessage).ToList();
-        return byChat.SelectMany(g => g.Key.MarkRead(reader, g.ToList())).ToList();
+        var marked = new List<(Chat Chat, IReadOnlyList<Guid> Ids)>();
+        try
+        {
+            foreach (var group in byChat) marked.Add((group.Key, group.Key.MarkRead(reader, group.ToList())));
+        }
+        catch
+        {
+            foreach (var (chat, won) in marked) chat.Unmark(reader, won);
+            throw;
+        }
+        return marked.SelectMany(m => m.Ids).ToList();
     }
 
     /// <summary>Says where the owner adds one, so an agent can tell them.</summary>
     public const string NoChats = "No chat is added yet. Ask the owner to add one with + Add chat in the DriveChat window.";
 
-    private List<Chat> Ready()
+    private List<Chat> Ready(IReadOnlyList<ChatSummary>? summaries = null)
     {
-        var summaries = Summaries();
+        summaries ??= Summaries();
         var ready = All.Where((_, i) => summaries[i].Status == ChatStatus.Ready).ToList();
         if (ready.Count > 0) return ready;
         throw new ChatException(All.Count == 0 ? NoChats : string.Join("\n",

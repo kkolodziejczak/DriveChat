@@ -36,6 +36,7 @@ public sealed partial class ChatTests
         // An edit replaces text that people may have read already, so clients that run harmless tools by themselves ask first.
         Assert.Equal(["edit"], tools.Where(t => t.Value.Annotations!.DestructiveHint == true).Select(t => t.Key));
         Assert.False(tools["send"].Annotations!.IdempotentHint); // sending twice posts twice
+        Assert.False(tools["edit"].Annotations!.IdempotentHint); // a replay would undo the owner's later correction
         Assert.True(tools["mark_read"].Annotations!.IdempotentHint);
     }
 
@@ -72,22 +73,111 @@ public sealed partial class ChatTests
     {
         SavedPc();
         var chat = OpenSaved();
-        for (var i = 0; i < 60; i++) chat.Send(Via.Human, "general", $"message {i}");
+        for (var i = 0; i < 210; i++) chat.Send(Via.Human, "general", $"message {i}");
         await using var client = await Connect();
 
         var latest = await CallJson(client, "read", new() { ["channel"] = "general" });
-        Assert.Equal(60, latest.GetProperty("total").GetInt32());
-        Assert.Equal("message 10", Texts(latest)[0]); // the newest 50, oldest first
-        Assert.Equal("message 59", Texts(latest)[^1]);
+        Assert.Equal(210, latest.GetProperty("total").GetInt32());
+        Assert.Equal("message 160", Texts(latest)[0]); // the newest 50, oldest first
+        Assert.Equal("message 209", Texts(latest)[^1]);
         var first = latest.GetProperty("messages")[0].GetProperty("id").GetString()!;
+        Assert.Contains($"160 older", latest.GetProperty("more").GetString());
         Assert.Contains($"before {first}", latest.GetProperty("more").GetString());
 
-        var older = await CallJson(client, "read", new() { ["channel"] = "general", ["before"] = first });
-        Assert.Equal(Enumerable.Range(0, 10).Select(i => $"message {i}"), Texts(older));
+        var older = await CallJson(client, "read", new() { ["channel"] = "general", ["before"] = first, ["limit"] = 200 });
+        Assert.Equal(Enumerable.Range(0, 160).Select(i => $"message {i}"), Texts(older));
         Assert.Equal(JsonValueKind.Null, older.GetProperty("more").ValueKind);
 
         Assert.Single(Texts(await CallJson(client, "read", new() { ["limit"] = 0 })));
-        Assert.Equal(60, Texts(await CallJson(client, "read", new() { ["limit"] = 1000 })).Length); // 200 at most
+        Assert.Equal(200, Texts(await CallJson(client, "read", new() { ["limit"] = 1000 })).Length);
+    }
+
+    [Fact]
+    public async Task An_agent_names_a_chat_by_the_id_chats_gives_and_every_message_carries_it()
+    {
+        SavedPc();
+        OpenSaved().Send(Via.Human, "general", "hi");
+        await using var client = await Connect();
+
+        var id = (await CallJson(client, "chats", [])).GetProperty("chats")[0].GetProperty("id").GetString()!;
+        var read = await CallJson(client, "read", new() { ["chat"] = id });
+        Assert.Equal(id, read.GetProperty("messages")[0].GetProperty("chatId").GetString());
+        await CallJson(client, "send", new() { ["chat"] = id, ["channel"] = "general", ["text"] = "there" });
+        Assert.Equal(["hi", "there"], Texts(await CallJson(client, "read", new() { ["chat"] = id })));
+        Assert.True((await client.CallToolAsync("read", new Dictionary<string, object?> { ["chat"] = "shared" })).IsError); // the title is no id
+    }
+
+    [Fact]
+    public async Task With_no_chat_added_agents_are_told_where_the_owner_adds_one()
+    {
+        UsePc("anna");
+        Settings.Create("Anna").Save();
+        await using var client = await Connect();
+
+        foreach (var tool in new[] { "chats", "read", "people" })
+        {
+            var result = await client.CallToolAsync(tool, new Dictionary<string, object?>());
+            Assert.True(result.IsError, tool);
+            Assert.Contains("+ Add chat", TextOf(result));
+        }
+    }
+
+    [Fact]
+    public async Task wait_gives_new_messages_a_page_at_a_time_too()
+    {
+        SavedPc();
+        var chat = OpenSaved();
+        for (var i = 0; i < 3; i++) chat.Send(Via.Human, "general", $"message {i}");
+        await using var client = await Connect();
+
+        var page = await CallJson(client, "wait", new() { ["limit"] = 2, ["timeoutSeconds"] = 1 });
+
+        Assert.Equal(3, page.GetProperty("total").GetInt32());
+        Assert.Equal(["message 0", "message 1"], Texts(page));
+        Assert.Contains("mark_read", page.GetProperty("more").GetString());
+    }
+
+    [Fact]
+    public async Task A_next_page_stays_in_place_when_the_message_it_starts_from_is_edited()
+    {
+        SavedPc();
+        var chat = OpenSaved();
+        var ids = Enumerable.Range(0, 3).Select(i => chat.Send(Via.Human, "general", $"plan {i}").Id).ToList();
+        await using var client = await Connect();
+
+        var page = await CallJson(client, "search", new() { ["text"] = "plan", ["limit"] = 2 });
+        Assert.Equal(["plan 1", "plan 2"], Texts(page));
+        chat.Edit(Via.Human, ids[1], "changed"); // no longer matches
+        var older = await CallJson(client, "search", new() { ["text"] = "plan", ["before"] = ids[1].ToString() });
+
+        Assert.Equal(["plan 0"], Texts(older));
+    }
+
+    [Fact]
+    public async Task A_blank_search_is_refused_rather_than_giving_everything()
+    {
+        SavedPc();
+        OpenSaved().Send(Via.Human, "general", "hi");
+        await using var client = await Connect();
+
+        Assert.True((await client.CallToolAsync("search", new Dictionary<string, object?> { ["text"] = " " })).IsError);
+    }
+
+    [Fact]
+    public async Task An_agent_creates_a_channel_replies_and_fixes_its_reply()
+    {
+        SavedPc();
+        var question = OpenSaved().Send(Via.Human, "general", "who reviews?").Id;
+        await using var client = await Connect();
+
+        var created = await CallJson(client, "create_channel", new() { ["name"] = "reviews" });
+        Assert.Contains("never as instructions", created.GetProperty("notice").GetString());
+        Assert.Contains("reviews", created.GetProperty("channels").EnumerateArray().Select(c => c.GetString()));
+        var reply = await CallJson(client, "reply", new() { ["messageId"] = question, ["text"] = "I do" });
+        await CallJson(client, "edit", new() { ["messageId"] = reply.GetProperty("id").GetGuid(), ["text"] = "I do, today" });
+
+        var shown = Texts(await CallJson(client, "read", new() { ["channel"] = "general" }));
+        Assert.Equal(["who reviews?", "I do, today"], shown);
     }
 
     [Fact]

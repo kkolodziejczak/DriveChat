@@ -6,7 +6,11 @@ using System.Text.Json.Serialization;
 namespace DriveChat.Core;
 
 /// <summary>A chat this PC uses. Its team id pins the founder's key, so the folder cannot be swapped for another chat.</summary>
-public sealed record ChatPlace(string Folder, string Team);
+public sealed record ChatPlace(string Folder, string Team)
+{
+    /// <summary>How agents name the chat. Unlike its title, it never passes to another chat.</summary>
+    [JsonIgnore] public string Id => Settings.ShortHash(Team);
+}
 
 /// <summary>The problems with the name and the folder, and otherwise what will happen.</summary>
 public sealed record JoinCheck(string? NameProblem, string? FolderProblem, string? Outcome)
@@ -191,7 +195,7 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
     private static string NameOf(string folder) => Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } name ? name : folder;
 
     public static string StatePathOf(ChatPlace place) =>
-        Path.Combine(Home, $"state-{ShortHash(place.Team)}.db");
+        Path.Combine(Home, $"state-{place.Id}.db");
 
     public static Settings? Load() => !File.Exists(FilePath) ? null
         : Parse(File.ReadAllText(FilePath)) ?? throw new ChatException($"Settings are damaged: {FilePath}. Delete that file and start again.");
@@ -223,5 +227,5 @@ public sealed record Settings(string Name, IReadOnlyList<ChatPlace> Chats)
         WholeFile.Replace(FilePath, JsonSerializer.Serialize(this));
     }
 
-    private static string ShortHash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..12];
+    internal static string ShortHash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..12];
 }

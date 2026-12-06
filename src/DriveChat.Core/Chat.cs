@@ -28,6 +28,7 @@ public sealed class Chat : IDisposable
 
     public string Title { get; }
     public ChatPlace Place { get; }
+    public string Id => Place.Id;
 
     /// <summary>Files in the last scan that could not be read: still downloading, broken, or changed by someone.</summary>
     public int Unreadable { get; private set; }
@@ -168,6 +169,12 @@ public sealed class Chat : IDisposable
         lock (gate) return State().MarkRead(reader, ids);
     }
 
+    /// <summary>Makes these ids new again for this reader.</summary>
+    public void Unmark(Via reader, IReadOnlyCollection<Guid> ids)
+    {
+        lock (gate) State().Unmark(reader, ids);
+    }
+
     public Message Send(Via via, string channel, string text) => Send(via, channel, text, null);
 
     public Message Reply(Via via, Guid id, string text) => Send(via, Find(id).Channel, text, id);
@@ -179,8 +186,10 @@ public sealed class Chat : IDisposable
         {
             var me = RequireMe();
             var now = DateTimeOffset.UtcNow;
-            if (via == Via.Agent) AgentLoopGuard.RequireAllowed(AsSent(channel), text, replyTo, now);
-            return Find(Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo, After = Newest(channel) }));
+            if (via == Via.Agent) AgentLoopGuard.RequireAllowed(AsSent(), text, replyTo, now);
+            var id = Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo, After = Newest(channel) });
+            // Not read back: once the file is written, a failure to read would report a sent message as failed, and a retry would post it twice.
+            return new Message(id, Title, Id, channel, me.Handle, me.Name, via, now, text, replyTo, null);
         }
     }
 
@@ -261,8 +270,8 @@ public sealed class Chat : IDisposable
     }
 
     /// <summary>Without edits, which must not make room for more replies.</summary>
-    private IReadOnlyList<Message> AsSent(string channel) =>
-        Timeline.Build(Title, events.Values.Where(e => e.Content is Post && e.Content.Channel == channel), CurrentTrust());
+    private IReadOnlyList<Message> AsSent() =>
+        Timeline.Build(Title, Id, events.Values.Where(e => e.Content is Post), CurrentTrust());
 
     public Message Edit(Via via, Guid id, string text)
     {
@@ -393,7 +402,7 @@ public sealed class Chat : IDisposable
     private IReadOnlyList<Message> AllMessages()
     {
         if (builtTimeline is not { } built || built.TakenIn != takenIn)
-            builtTimeline = built = (takenIn, Timeline.Build(Title, events.Values, CurrentTrust()).ToList().AsReadOnly());
+            builtTimeline = built = (takenIn, Timeline.Build(Title, Id, events.Values, CurrentTrust()).ToList().AsReadOnly());
         return built.All;
     }
 

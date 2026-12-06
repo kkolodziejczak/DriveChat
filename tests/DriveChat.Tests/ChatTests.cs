@@ -699,13 +699,37 @@ public sealed partial class ChatTests : IDisposable
         return list;
     }
 
+    private static Chat Titled(ChatList chats, string title) => chats.All.Single(c => c.Title == title);
+
+    [Fact]
+    public void An_agent_names_a_chat_by_its_id_which_no_other_chat_takes_over()
+    {
+        UsePc("anna");
+        var settings = Settings.Create("Anna");
+        foreach (var parent in new[] { "a", "b" })
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, parent, "team")).FullName;
+            using var key = KeyOf("anna");
+            settings = settings.WithChat(folder, key, startNew: true).Settings;
+        }
+        var removed = settings.Chats[0];
+        var chats = new ChatList(settings.WithoutChat(removed), () => KeyOf("anna"));
+        opened.Add(chats);
+
+        var left = Assert.Single(chats.All);
+        Assert.Equal("team", left.Title); // the title the removed chat had
+        Assert.Equal(settings.Chats[1].Id, left.Id);
+        Assert.Throws<ChatException>(() => chats.WithId(removed.Id));
+        Assert.Same(left, chats.WithId(left.Id));
+    }
+
     [Fact]
     public void Chats_are_separate_but_one_agent_call_covers_all()
     {
         var chats = TwoChats(out _);
-        chats.Named("private").CreateChannel("secret");
+        Titled(chats, "private").CreateChannel("secret");
         chats.ForChannel(null, "secret").Send(Via.Human, "secret", "only here");
-        chats.ForChannel("team", "general").Send(Via.Human, "general", "to the team");
+        chats.ForChannel(Titled(chats, "team").Id, "general").Send(Via.Human, "general", "to the team");
         Assert.Throws<ChatException>(() => chats.ForChannel(null, "general")); // both have it
         Assert.Equal(["private", "team"], chats.Read(null, null, (c, ch) => c.ReadNew(Via.Agent, ch)).Select(m => m.Chat));
         Assert.Equal("only here", Assert.Single(chats.Read(null, "secret", (c, ch) => c.Read(ch))).Text);
@@ -725,7 +749,7 @@ public sealed partial class ChatTests : IDisposable
     public void One_missing_chat_does_not_stop_the_others()
     {
         var chats = TwoChats(out _);
-        chats.Named("team").Send(Via.Human, "general", "still here");
+        Titled(chats, "team").Send(Via.Human, "general", "still here");
         Directory.Delete(Path.Combine(root, "private"), true);
         Assert.Equal([ChatStatus.Ready, ChatStatus.Unavailable], chats.Summaries().Select(s => s.Status));
         Assert.Single(chats.Read(null, null, (c, ch) => c.Read(ch)));
@@ -747,7 +771,7 @@ public sealed partial class ChatTests : IDisposable
         var chats = TwoChats(out _);
         var waiting = chats.WaitForNew(Via.Agent, null, "general", TimeSpan.FromSeconds(20));
         await Task.Delay(300);
-        chats.Named("private").Send(Via.Human, "general", "wake");
+        Titled(chats, "private").Send(Via.Human, "general", "wake");
         Assert.Equal("wake", Assert.Single(await waiting).Text);
     }
 

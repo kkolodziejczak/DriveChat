@@ -143,6 +143,73 @@ public sealed partial class ChatTests
     }
 
     [Fact]
+    public void Agent_cannot_pass_the_reply_limit_in_new_channels()
+    {
+        Pc("anna");
+        var ben = Pc("ben");
+        for (var i = 0; i < AgentLoopGuard.MaxRepliesPerWindow; i++)
+        {
+            ben.CreateChannel($"loop-{i}");
+            ben.Send(Via.Agent, $"loop-{i}", "@anna go");
+        }
+        ben.CreateChannel("loop-more");
+        Assert.Throws<ChatException>(() => ben.Send(Via.Agent, "loop-more", "@anna go"));
+    }
+
+    [Fact]
+    public void An_agent_edit_made_before_the_owners_correction_synced_brings_no_mention_back()
+    {
+        var desktop = Pc("anna");
+        var id = desktop.Send(Via.Human, "general", "@ben please check").Id;
+        var laptopShared = Path.Combine(root, "shared-laptop");
+        CopyMissing(Shared, laptopShared); // the laptop has synced the post, not yet the correction
+        UsePc("anna-laptop");
+        var laptopSettings = Settings.Create("Anna") with { Chats = [desktop.Place with { Folder = laptopShared }] };
+        var laptop = new Chat(laptopSettings, laptopSettings.Chats[0], KeyOf("anna"));
+        opened.Add(laptop);
+
+        UsePc("anna");
+        desktop.Edit(Via.Human, id, "please check");
+        Thread.Sleep(10);
+        UsePc("anna-laptop");
+        laptop.Edit(Via.Agent, id, "@ben please check, thanks");
+        UsePc("anna");
+        CopyMissing(laptopShared, Shared);
+
+        Assert.Equal("please check", Assert.Single(desktop.Read("general")).Text);
+    }
+
+    private static void CopyMissing(string from, string to)
+    {
+        foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(to, Path.GetRelativePath(from, file));
+            if (File.Exists(target)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+    }
+
+    [Fact]
+    public void A_claim_that_fails_in_one_chat_claims_nothing()
+    {
+        var chats = TwoChats(out _);
+        var first = Titled(chats, "private").Send(Via.Human, "general", "first").Id;
+        var second = Titled(chats, "team").Send(Via.Human, "general", "second").Id;
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Settings.StatePathOf(Titled(chats, "team").Place), Pooling = false }.ToString()))
+        {
+            db.Open();
+            using var full = db.CreateCommand();
+            full.CommandText = "CREATE TRIGGER full BEFORE INSERT ON read_marks BEGIN SELECT RAISE(ABORT, 'disk full'); END";
+            full.ExecuteNonQuery();
+        }
+
+        Assert.Throws<SqliteException>(() => chats.MarkRead(Via.Agent, [first, second]));
+
+        Assert.Equal([first, second], chats.Read(null, null, (c, ch) => c.ReadNew(Via.Agent, ch)).Select(m => m.Id));
+    }
+
+    [Fact]
     public void Message_that_reached_others_is_not_reported_as_failed()
     {
         var anna = Pc("anna");
