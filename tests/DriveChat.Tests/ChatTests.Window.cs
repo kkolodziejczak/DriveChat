@@ -65,7 +65,7 @@ public sealed partial class ChatTests
 
         static bool StaysSelected(bool open)
         {
-            var rows = Enumerable.Range(0, 3).Select(i => new MessageRow(new Message(Guid.NewGuid(), "c", "general", "anna", "Anna", Via.Human, DateTimeOffset.UnixEpoch, $"{i}", null, null), null, false, false)).ToList();
+            var rows = Enumerable.Range(0, 3).Select(i => new MessageRow(new Message(Guid.NewGuid(), "c", "c1", "general", "anna", "Anna", Via.Human, DateTimeOffset.UnixEpoch, $"{i}", null, null), null, false, false)).ToList();
             var list = new ListBox { ItemsSource = rows, DisplayMemberPath = "OpenLabel" };
             var window = new Window { Content = list, Left = -10000, Top = -10000, Width = 300, Height = 300, ShowInTaskbar = false, ShowActivated = false };
             window.Show();
@@ -324,7 +324,7 @@ public sealed partial class ChatTests
     });
 
     private static Message MessageBy(string name, string text, Guid? replyTo = null) =>
-        new(Guid.NewGuid(), "c", "general", name.ToLowerInvariant(), name, Via.Human, DateTimeOffset.UtcNow, text, replyTo, null);
+        new(Guid.NewGuid(), "c", "c1", "general", name.ToLowerInvariant(), name, Via.Human, DateTimeOffset.UtcNow, text, replyTo, null);
 
     [Fact]
     public void A_reply_quotes_the_first_line_of_what_it_answers()
@@ -389,7 +389,7 @@ public sealed partial class ChatTests
     [Fact]
     public void Edit_is_offered_only_on_own_messages_in_their_first_minutes()
     {
-        MessageRow Row(bool mine, TimeSpan age) => new(new Message(Guid.NewGuid(), "c", "general", "anna", "Anna", Via.Human,
+        MessageRow Row(bool mine, TimeSpan age) => new(new Message(Guid.NewGuid(), "c", "c1", "general", "anna", "Anna", Via.Human,
             DateTimeOffset.UtcNow - age, "hi", null, null), null, mine, false);
 
         Assert.True(Row(mine: true, TimeSpan.FromSeconds(5)).CanEdit); // control

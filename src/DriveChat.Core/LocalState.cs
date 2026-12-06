@@ -70,6 +70,13 @@ public sealed class LocalState : IDisposable
         return marked;
     }
 
+    public void Unmark(Via reader, IEnumerable<Guid> ids)
+    {
+        using var transaction = db.BeginTransaction();
+        foreach (var id in ids) Execute("DELETE FROM read_marks WHERE reader = $r AND id = $id", ("$r", reader.ToString()), ("$id", id.ToString()));
+        transaction.Commit();
+    }
+
     /// <summary>The name under which this PC last asked to join.</summary>
     public string? AskedAs() => Query("SELECT name FROM asked", r => r.GetString(0)).SingleOrDefault();
 

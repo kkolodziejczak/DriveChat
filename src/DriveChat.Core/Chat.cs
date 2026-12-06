@@ -28,6 +28,7 @@ public sealed class Chat : IDisposable
 
     public string Title { get; }
     public ChatPlace Place { get; }
+    public string Id => Place.Id;
 
     /// <summary>Files in the last scan that could not be read: still downloading, broken, or changed by someone.</summary>
     public int Unreadable { get; private set; }
@@ -168,6 +169,12 @@ public sealed class Chat : IDisposable
         lock (gate) return State().MarkRead(reader, ids);
     }
 
+    /// <summary>Makes these ids new again for this reader.</summary>
+    public void Unmark(Via reader, IReadOnlyCollection<Guid> ids)
+    {
+        lock (gate) State().Unmark(reader, ids);
+    }
+
     public Message Send(Via via, string channel, string text) => Send(via, channel, text, null);
 
     public Message Reply(Via via, Guid id, string text) => Send(via, Find(id).Channel, text, id);
@@ -179,8 +186,10 @@ public sealed class Chat : IDisposable
         {
             var me = RequireMe();
             var now = DateTimeOffset.UtcNow;
-            if (via == Via.Agent) AgentLoopGuard.RequireAllowed(AsSent(channel), text, replyTo, now);
-            return Find(Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo, After = Newest(channel) }));
+            if (via == Via.Agent) AgentLoopGuard.RequireAllowed(AsSent(), channel, text, replyTo, now);
+            var id = Publish(new Post { Team = Place.Team, Channel = channel, Sender = me.Handle, Via = via, SentAt = now, Text = text, ReplyTo = replyTo, After = Newest(channel) });
+            // Not read back: once the file is written, a failure to read would report a sent message as failed, and a retry would post it twice.
+            return new Message(id, Title, Id, channel, me.Handle, me.Name, via, now, text, replyTo, null);
         }
     }
 
@@ -261,8 +270,8 @@ public sealed class Chat : IDisposable
     }
 
     /// <summary>Without edits, which must not make room for more replies.</summary>
-    private IReadOnlyList<Message> AsSent(string channel) =>
-        Timeline.Build(Title, events.Values.Where(e => e.Content is Post && e.Content.Channel == channel), CurrentTrust());
+    private IReadOnlyList<Message> AsSent() =>
+        Timeline.Build(Title, Id, events.Values.Where(e => e.Content is Post), CurrentTrust());
 
     public Message Edit(Via via, Guid id, string text)
     {
@@ -275,7 +284,9 @@ public sealed class Chat : IDisposable
         if (via == Via.Agent && !Names.MentionsIn(text).IsSubsetOf(Names.MentionsIn(own.Text)))
             throw new ChatException("Not saved: an agent cannot add a mention by editing. Send a new message instead.");
         Publish(new Edit { Team = Place.Team, Channel = own.Channel, Sender = own.Sender, Via = via, SentAt = now, Target = id, Text = text });
-        return Find(id);
+        // The timeline drops an agent edit that adds a mention to the text it replaces, which may have changed meanwhile.
+        return Find(id) is var after && after.Text == text ? after
+            : throw new ChatException("Not saved: the message was changed meanwhile. Read it again before editing.");
     }
 
     private (string Handle, string Name) RequireMe() => Me() ?? throw new ChatException($"Someone in {Title} needs to approve you first.");
@@ -306,7 +317,9 @@ public sealed class Chat : IDisposable
         {
             var file = SignedFile.Sign(key, payload);
             if (!State().Add([file], () => write(file))) Remember(file);
-            Receive(State());
+            // Written, so others have it: failing to take in what else arrived must not report it as failed. The next scan takes it in.
+            try { Receive(State()); }
+            catch (Exception e) when (ChatException.IsShown(e)) { Remember(file); }
             return file.Id;
         }
     }
@@ -393,7 +406,7 @@ public sealed class Chat : IDisposable
     private IReadOnlyList<Message> AllMessages()
     {
         if (builtTimeline is not { } built || built.TakenIn != takenIn)
-            builtTimeline = built = (takenIn, Timeline.Build(Title, events.Values, CurrentTrust()).ToList().AsReadOnly());
+            builtTimeline = built = (takenIn, Timeline.Build(Title, Id, events.Values, CurrentTrust()).ToList().AsReadOnly());
         return built.All;
     }
 

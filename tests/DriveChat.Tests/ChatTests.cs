@@ -699,13 +699,56 @@ public sealed partial class ChatTests : IDisposable
         return list;
     }
 
+    private static Chat Titled(ChatList chats, string title) => chats.All.Single(c => c.Title == title);
+
+    [Fact]
+    public void An_agent_names_a_chat_by_its_id_which_no_other_chat_takes_over()
+    {
+        UsePc("anna");
+        var settings = Settings.Create("Anna");
+        foreach (var parent in new[] { "a", "b" })
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, parent, "team")).FullName;
+            using var key = KeyOf("anna");
+            settings = settings.WithChat(folder, key, startNew: true).Settings;
+        }
+        var removed = settings.Chats[0];
+        var chats = new ChatList(settings.WithoutChat(removed), () => KeyOf("anna"));
+        opened.Add(chats);
+
+        var left = Assert.Single(chats.All);
+        Assert.Equal("team", left.Title); // the title the removed chat had
+        Assert.Equal(settings.Chats[1].Id, left.Id);
+        Assert.Throws<ChatException>(() => chats.WithId(removed.Id));
+        Assert.Same(left, chats.WithId(left.Id));
+    }
+
+    [Fact]
+    public void A_page_of_one_chat_refuses_a_before_from_another()
+    {
+        UsePc("anna");
+        var settings = Settings.Create("Anna");
+        using (var key = Settings.OpenKey())
+            foreach (var name in new[] { "team", "private" })
+                settings = settings.WithChat(Directory.CreateDirectory(Path.Combine(root, name)).FullName, key, startNew: true).Settings;
+        settings.Save();
+        var chats = new ChatList(settings);
+        opened.Add(chats);
+        foreach (var chat in chats.All) chat.AskToJoin();
+        var elsewhere = Titled(chats, "private").Send(Via.Human, "general", "elsewhere").Id;
+        Titled(chats, "team").Send(Via.Human, "general", "here");
+        using var live = new LiveChats();
+
+        Assert.Contains("not in this chat", Assert.Throws<McpException>(() => new ChatTools(live).Read(chat: Titled(chats, "team").Id, before: elsewhere.ToString())).Message);
+    }
+
     [Fact]
     public void Chats_are_separate_but_one_agent_call_covers_all()
     {
         var chats = TwoChats(out _);
-        chats.Named("private").CreateChannel("secret");
+        Titled(chats, "private").CreateChannel("secret");
         chats.ForChannel(null, "secret").Send(Via.Human, "secret", "only here");
-        chats.ForChannel("team", "general").Send(Via.Human, "general", "to the team");
+        chats.ForChannel(Titled(chats, "team").Id, "general").Send(Via.Human, "general", "to the team");
         Assert.Throws<ChatException>(() => chats.ForChannel(null, "general")); // both have it
         Assert.Equal(["private", "team"], chats.Read(null, null, (c, ch) => c.ReadNew(Via.Agent, ch)).Select(m => m.Chat));
         Assert.Equal("only here", Assert.Single(chats.Read(null, "secret", (c, ch) => c.Read(ch))).Text);
@@ -725,7 +768,7 @@ public sealed partial class ChatTests : IDisposable
     public void One_missing_chat_does_not_stop_the_others()
     {
         var chats = TwoChats(out _);
-        chats.Named("team").Send(Via.Human, "general", "still here");
+        Titled(chats, "team").Send(Via.Human, "general", "still here");
         Directory.Delete(Path.Combine(root, "private"), true);
         Assert.Equal([ChatStatus.Ready, ChatStatus.Unavailable], chats.Summaries().Select(s => s.Status));
         Assert.Single(chats.Read(null, null, (c, ch) => c.Read(ch)));
@@ -747,7 +790,7 @@ public sealed partial class ChatTests : IDisposable
         var chats = TwoChats(out _);
         var waiting = chats.WaitForNew(Via.Agent, null, "general", TimeSpan.FromSeconds(20));
         await Task.Delay(300);
-        chats.Named("private").Send(Via.Human, "general", "wake");
+        Titled(chats, "private").Send(Via.Human, "general", "wake");
         Assert.Equal("wake", Assert.Single(await waiting).Text);
     }
 
@@ -997,7 +1040,8 @@ public sealed partial class ChatTests : IDisposable
         Directory.CreateDirectory(Shared);
         Settings.Create("Anna").Save();
         using var live = new LiveChats();
-        Assert.Contains("No chat is added yet", Assert.Throws<McpException>(() => new ChatTools(live).People()).Message);
+        Assert.Contains("+ Add chat", Assert.Throws<McpException>(() => new ChatTools(live).People()).Message); // where the owner fixes it
+        Assert.Contains("+ Add chat", Assert.Throws<McpException>(() => new ChatTools(live).Send("general", "hi")).Message);
         using var key = Settings.OpenKey();
         var (settings, place) = Settings.Create("Anna").WithChat(Shared, key, startNew: true);
         settings.Save();
@@ -1006,9 +1050,10 @@ public sealed partial class ChatTests : IDisposable
         var tools = new ChatTools(live);
 
         var id = chats.At(place).Send(Via.Human, "general", "two\nlines").Id.ToString();
-        Assert.Equal("two\nlines", (string)JsonNode.Parse(tools.Read(onlyNew: true))![0]!["text"]!);
+        Assert.Equal("two\nlines", (string)JsonNode.Parse(tools.Read(onlyNew: true))!["messages"]![0]!["text"]!);
         Assert.Contains(id, tools.MarkRead([Guid.Parse(id)]));
-        Assert.DoesNotContain(id, tools.MarkRead([Guid.Parse(id)])); // another session claimed it already
+        using (var otherSession = new LiveChats())
+            Assert.DoesNotContain(id, new ChatTools(otherSession).MarkRead([Guid.Parse(id)])); // this session claimed it already
         Assert.Equal("agent", (string)JsonNode.Parse(tools.Send("general", "--new"))!["via"]!);
         Assert.Throws<McpException>(() => tools.People("nonexistent"));
         Assert.Throws<McpException>(() => tools.Send("nonexistent", "hi"));
